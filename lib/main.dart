@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'services/favorites.dart';
 import 'services/style_profile.dart';
+import 'services/local_notifications.dart';
 import 'screens/splash_screen.dart';
 import 'widgets/theme.dart';
 
@@ -20,6 +21,7 @@ Future<void> main() async {
   try {
     await StyleProfile.instance.load();
   } catch (_) {}
+  await LocalNotifications.instance.sync();
   runApp(const TryOnGlassApp());
 }
 

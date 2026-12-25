@@ -115,4 +115,69 @@ class PhotoService {
       picture?.dispose();
     }
   }
+
+  /// Export two looks from the same normalized source, not a UI screenshot.
+  static Future<File> renderComparison(TryOnPhoto photo, GlassesFrame left,
+      GlassesFrame right, Adjustment adjustment,
+      {Directory? outputDirectory}) async {
+    final codec =
+        await ui.instantiateImageCodec(await photo.file.readAsBytes());
+    ui.Image? source, result;
+    ui.Picture? picture;
+    try {
+      source = (await codec.getNextFrame()).image;
+      final scale = (1200 / source.width).clamp(0.0, 1.0).toDouble();
+      final w = (source.width * scale).round().clamp(1, 1200).toInt();
+      final h = (source.height * scale).round().clamp(1, 2400).toInt();
+      const gap = 12;
+      const labelHeight = 70;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..filterQuality = FilterQuality.high;
+      canvas.drawColor(Colors.white, BlendMode.src);
+      for (final (i, frame) in [left, right].indexed) {
+        final x = (i * (w + gap)).toDouble();
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(x, 0, w.toDouble(), h.toDouble()));
+        canvas.translate(x, 0);
+        canvas.scale(w / source.width, h / source.height);
+        canvas.drawImage(source, Offset.zero, paint);
+        drawGlasses3D(canvas, photo.pose.adjusted(adjustment), frame);
+        canvas.restore();
+        final label = TextPainter(
+            text: TextSpan(
+                text: frame.name,
+                style: TextStyle(
+                    color: const Color(0xff142033),
+                    fontWeight: FontWeight.w700,
+                    fontSize: (w / 15).clamp(13.0, 30.0))),
+            textAlign: TextAlign.center,
+            textDirection: TextDirection.ltr,
+            maxLines: 1,
+            ellipsis: '…')
+          ..layout(maxWidth: w.toDouble().clamp(2.0, 1200.0));
+        label.paint(
+            canvas,
+            Offset(x + (w - label.width) / 2,
+                h + (labelHeight - label.height) / 2));
+        label.dispose();
+      }
+      picture = recorder.endRecording();
+      result = await picture.toImage(w * 2 + gap, h + labelHeight);
+      final bytes = await result.toByteData(format: ui.ImageByteFormat.png);
+      if (bytes == null) throw StateError('Unable to export comparison');
+      final dir = outputDirectory ?? await getTemporaryDirectory();
+      return File(
+              '${dir.path}/Compare_${DateTime.now().microsecondsSinceEpoch}.png')
+          .writeAsBytes(
+              bytes.buffer
+                  .asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+              flush: true);
+    } finally {
+      codec.dispose();
+      source?.dispose();
+      result?.dispose();
+      picture?.dispose();
+    }
+  }
 }

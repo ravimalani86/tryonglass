@@ -10,6 +10,9 @@ import 'live_screen.dart';
 import 'photo_screen.dart';
 import 'settings_screen.dart';
 import 'style_screen.dart';
+import 'comparison_screen.dart';
+import 'my_looks_screen.dart';
+import '../services/local_notifications.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -39,7 +42,10 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) unawaited(_style.refresh());
+    if (state == AppLifecycleState.resumed) {
+      unawaited(
+          _style.refresh().then((_) => LocalNotifications.instance.sync()));
+    }
   }
 
   @override
@@ -235,6 +241,26 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                       ? 'Face shape & personalized recommendations'
                       : '${_style.shape!.label} face · Your recommendations',
                   onTap: _openStyle),
+              const SizedBox(height: 22),
+              _ActionCard(
+                  primary: false,
+                  icon: Icons.compare_outlined,
+                  title: 'Compare Glasses',
+                  subtitle: 'Two frames on the same photo',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const ComparisonScreen()))),
+              const SizedBox(height: 11),
+              _ActionCard(
+                  primary: false,
+                  icon: Icons.photo_library_outlined,
+                  title: 'My Looks',
+                  subtitle: 'Your saved try-ons and comparisons',
+                  onTap: () => Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const MyLooksScreen()))),
               const SizedBox(height: 22),
               _WeeklyCollection(
                   schedule: _style.schedule,

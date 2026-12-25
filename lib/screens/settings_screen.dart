@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../services/ads.dart';
+import '../services/local_notifications.dart';
 import '../widgets/theme.dart';
 
 class StoreConfig {
@@ -67,6 +68,7 @@ class SettingsScreen extends StatelessWidget {
                 icon: Icons.grid_view_rounded,
                 title: 'More Apps',
                 onTap: () => _openUrl(context, StoreConfig.developerPageUrl)),
+            const _NotificationSetting(),
             _SettingTile(
                 icon: Icons.verified_user_outlined,
                 title: 'Privacy Policy',
@@ -93,11 +95,54 @@ class SettingsScreen extends StatelessWidget {
                     : const SizedBox.shrink()),
             const SizedBox(height: 22),
             const Center(
-                child: Text('Version 1.2.0',
+                child: Text('Version 1.3.0',
                     style: TextStyle(color: Color(0xFF7A8598), fontSize: 12))),
           ],
         )),
       );
+}
+
+class _NotificationSetting extends StatefulWidget {
+  const _NotificationSetting();
+  @override
+  State<_NotificationSetting> createState() => _NotificationSettingState();
+}
+
+class _NotificationSettingState extends State<_NotificationSetting> {
+  bool _busy = false;
+  final notifications = LocalNotifications.instance;
+  Future<void> _toggle(bool value) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final enabled = await notifications.setEnabled(value);
+      if (value && !enabled && mounted)
+        message(context,
+            'Allow notifications in Android settings to receive weekly reminders.');
+    } catch (_) {
+      if (mounted) message(context, 'Could not update reminders.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+      padding: const EdgeInsets.only(bottom: 11),
+      child: DecoratedBox(
+          decoration: whiteCard(),
+          child: ListenableBuilder(
+              listenable: notifications,
+              builder: (context, _) => SwitchListTile(
+                    secondary:
+                        const Icon(Icons.notifications_outlined, color: blue),
+                    title: const Text('Weekly reminders',
+                        style: TextStyle(fontWeight: FontWeight.w600)),
+                    subtitle: const Text('One local notification per week',
+                        style: TextStyle(fontSize: 12)),
+                    value: notifications.enabled,
+                    onChanged: _busy ? null : _toggle,
+                  ))));
 }
 
 class _SettingTile extends StatelessWidget {
@@ -138,7 +183,7 @@ Advertising
 
 The app uses Google AdMob. Its SDK may process device identifiers, advertising data and other information under Google's privacy policies. If required, you can manage advertising choices through the app's privacy options.
 
-No account is required. Favorites, your chosen or estimated face shape, preferred frame category, and weekly collection start date are stored on your device. Face shape is estimated from a photo locally; the scan photo is not part of your saved profile. Clear the profile in Find My Style. Temporary exports are kept in the app cache, which can be cleared through Android settings.
+No account is required. Favorites, your chosen or estimated face shape, preferred frame category, and weekly collection start date are stored on your device. Face shape is estimated from a photo locally; the scan photo is not part of your saved profile. Clear the profile in Find My Style. My Looks stores only previews and comparisons you explicitly save in app-private storage. Delete saved copies from My Looks. Weekly reminders are optional and scheduled on your device; no push service is used. Temporary exports are kept in the app cache, which can be cleared through Android settings.
 
 This in-app notice describes this development build. The publisher must provide its verified privacy policy, contact details and Play Store disclosures before release.''';
 
