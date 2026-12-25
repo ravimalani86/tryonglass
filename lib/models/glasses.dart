@@ -1,13 +1,18 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+part 'weekly_catalog.dart';
+
 enum FrameCategory { sunglasses, eyeglasses, aviators }
 
 class GlassesFrame {
   final String id;
   final String name;
   final FrameCategory category;
-  const GlassesFrame(this.id, this.name, this.category);
+  final FrameVariant? variant;
+  const GlassesFrame(this.id, this.name, this.category, {this.variant});
+  String get modelId => variant?.baseId ?? id;
+  int get unlockWeek => variant?.week ?? 0;
   String get asset => 'assets/glasses/$id.png';
   static const aspectRatio = 1024 / 420;
 }
@@ -19,6 +24,19 @@ const frames = <GlassesFrame>[
   GlassesFrame('round_sun', 'Round Sun', FrameCategory.sunglasses),
   GlassesFrame('soft_round', 'Soft Round', FrameCategory.eyeglasses),
 ];
+
+/// The weekly frames are bundled, not downloaded. Variants have their own mesh
+/// materials and rim thickness; modelId identifies the silhouette family.
+class FrameVariant {
+  final String baseId;
+  final int week;
+  final int rim, highlight, lens, lowerLens;
+  final double opening, depth;
+  const FrameVariant(this.baseId, this.week, this.rim, this.highlight,
+      this.lens, this.lowerLens, this.opening, this.depth);
+}
+
+const allFrames = <GlassesFrame>[...frames, ...weeklyFrames];
 
 /// Coordinates are in the upright source image, before its display fit.
 class FacePose {

@@ -35,7 +35,8 @@ Map<String, Object> _normalizePhoto(Map<String, Object> args) {
 }
 
 class PhotoService {
-  static Future<TryOnPhoto> prepare(String path, {bool mirror = false}) async {
+  static Future<({File file, Size size})> normalize(String path,
+      {bool mirror = false}) async {
     final dir = await getTemporaryDirectory();
     final output =
         '${dir.path}/tryon_input_${DateTime.now().microsecondsSinceEpoch}.jpg';
@@ -48,6 +49,13 @@ class PhotoService {
       (info['width'] as int).toDouble(),
       (info['height'] as int).toDouble(),
     );
+    return (file: File(output), size: size);
+  }
+
+  static Future<TryOnPhoto> prepare(String path, {bool mirror = false}) async {
+    final normalized = await normalize(path, mirror: mirror);
+    final output = normalized.file.path;
+    final size = normalized.size;
     final detector = FaceTracking();
     FacePose? detected;
     try {

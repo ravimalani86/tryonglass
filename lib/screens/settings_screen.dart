@@ -9,7 +9,8 @@ class StoreConfig {
   static const applicationId = 'com.tryonglass.try_on_glass';
   static const published = false;
   static const developerPageUrl = '';
-  static String get storeUrl => 'https://play.google.com/store/apps/details?id=$applicationId';
+  static String get storeUrl =>
+      'https://play.google.com/store/apps/details?id=$applicationId';
 }
 
 class SettingsScreen extends StatelessWidget {
@@ -21,71 +22,110 @@ class SettingsScreen extends StatelessWidget {
       return;
     }
     try {
-      final ok = await launchUrl(Uri.parse(value), mode: LaunchMode.externalApplication);
+      final ok = await launchUrl(Uri.parse(value),
+          mode: LaunchMode.externalApplication);
       if (!ok && context.mounted) message(context, 'Could not open the link.');
-    } catch (_) { if (context.mounted) message(context, 'Could not open the link.'); }
+    } catch (_) {
+      if (context.mounted) message(context, 'Could not open the link.');
+    }
   }
+
   void _document(BuildContext context, String title, String text) {
-    Navigator.push(context, MaterialPageRoute(builder: (_) => Scaffold(
-      appBar: AppBar(title: Text(title)),
-      body: SafeArea(child: SingleChildScrollView(
-        padding: const EdgeInsets.all(22),
-        child: Text(text, style: const TextStyle(fontSize: 16, height: 1.6)),
-      )),
-    )));
+    Navigator.push(
+        context,
+        MaterialPageRoute(
+            builder: (_) => Scaffold(
+                  appBar: AppBar(title: Text(title)),
+                  body: SafeArea(
+                      child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(22),
+                    child: Text(text,
+                        style: const TextStyle(fontSize: 16, height: 1.6)),
+                  )),
+                )));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Settings')),
-    body: SafeArea(child: ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
-      children: [
-        _SettingTile(icon: Icons.star_border_rounded, title: 'Rate Us',
-          onTap: () => _openUrl(context, StoreConfig.published ? StoreConfig.storeUrl : '')),
-        _SettingTile(icon: Icons.share_outlined, title: 'Share App',
-          onTap: () => Share.share('Try On Glass – virtually try on your favorite glasses!'
-            '${StoreConfig.published ? '\n${StoreConfig.storeUrl}' : ''}')),
-        _SettingTile(icon: Icons.grid_view_rounded, title: 'More Apps',
-          onTap: () => _openUrl(context, StoreConfig.developerPageUrl)),
-        _SettingTile(icon: Icons.verified_user_outlined, title: 'Privacy Policy',
-          onTap: () => _document(context, 'Privacy Policy', _privacy)),
-        _SettingTile(icon: Icons.description_outlined, title: 'Terms & Conditions',
-          onTap: () => _document(context, 'Terms & Conditions', _terms)),
-        ListenableBuilder(listenable: Ads.instance, builder: (_, __) => Ads.instance.privacyRequired
-          ? _SettingTile(icon: Icons.privacy_tip_outlined, title: 'Advertising Privacy Choices',
-              onTap: () async {
-                try { await Ads.instance.privacyOptions(); } catch (_) {
-                  if (context.mounted) message(context, 'Privacy choices are currently unavailable.');
-                }
-              })
-          : const SizedBox.shrink()),
-        const SizedBox(height: 22),
-        const Center(child: Text('Version 1.0.0', style: TextStyle(color: Color(0xFF7A8598), fontSize: 12))),
-      ],
-    )),
-  );
+        appBar: AppBar(title: const Text('Settings')),
+        body: SafeArea(
+            child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+          children: [
+            _SettingTile(
+                icon: Icons.star_border_rounded,
+                title: 'Rate Us',
+                onTap: () => _openUrl(context,
+                    StoreConfig.published ? StoreConfig.storeUrl : '')),
+            _SettingTile(
+                icon: Icons.share_outlined,
+                title: 'Share App',
+                onTap: () => Share.share(
+                    'Try On Glass – virtually try on your favorite glasses!'
+                    '${StoreConfig.published ? '\n${StoreConfig.storeUrl}' : ''}')),
+            _SettingTile(
+                icon: Icons.grid_view_rounded,
+                title: 'More Apps',
+                onTap: () => _openUrl(context, StoreConfig.developerPageUrl)),
+            _SettingTile(
+                icon: Icons.verified_user_outlined,
+                title: 'Privacy Policy',
+                onTap: () => _document(context, 'Privacy Policy', _privacy)),
+            _SettingTile(
+                icon: Icons.description_outlined,
+                title: 'Terms & Conditions',
+                onTap: () => _document(context, 'Terms & Conditions', _terms)),
+            ListenableBuilder(
+                listenable: Ads.instance,
+                builder: (_, __) => Ads.instance.privacyRequired
+                    ? _SettingTile(
+                        icon: Icons.privacy_tip_outlined,
+                        title: 'Advertising Privacy Choices',
+                        onTap: () async {
+                          try {
+                            await Ads.instance.privacyOptions();
+                          } catch (_) {
+                            if (context.mounted)
+                              message(context,
+                                  'Privacy choices are currently unavailable.');
+                          }
+                        })
+                    : const SizedBox.shrink()),
+            const SizedBox(height: 22),
+            const Center(
+                child: Text('Version 1.2.0',
+                    style: TextStyle(color: Color(0xFF7A8598), fontSize: 12))),
+          ],
+        )),
+      );
 }
 
 class _SettingTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final VoidCallback onTap;
-  const _SettingTile({required this.icon, required this.title, required this.onTap});
+  const _SettingTile(
+      {required this.icon, required this.title, required this.onTap});
   @override
   Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 11),
-    child: DecoratedBox(decoration: whiteCard(), child: Material(
-      color: Colors.transparent, child: ListTile(
-        onTap: onTap,
-        leading: Icon(icon, color: blue, size: 25),
-        title: Text(title, style: const TextStyle(fontSize: 15, color: ink, fontWeight: FontWeight.w600)),
-        trailing: const Icon(Icons.chevron_right, color: ink),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 17),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(17)),
-      ),
-    )),
-  );
+        padding: const EdgeInsets.only(bottom: 11),
+        child: DecoratedBox(
+            decoration: whiteCard(),
+            child: Material(
+              color: Colors.transparent,
+              child: ListTile(
+                onTap: onTap,
+                leading: Icon(icon, color: blue, size: 25),
+                title: Text(title,
+                    style: const TextStyle(
+                        fontSize: 15, color: ink, fontWeight: FontWeight.w600)),
+                trailing: const Icon(Icons.chevron_right, color: ink),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 17),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(17)),
+              ),
+            )),
+      );
 }
 
 const _privacy = '''Camera and photos
@@ -98,13 +138,14 @@ Advertising
 
 The app uses Google AdMob. Its SDK may process device identifiers, advertising data and other information under Google's privacy policies. If required, you can manage advertising choices through the app's privacy options.
 
-No account is required. Favorites are stored on your device. Temporary exports are kept in the app cache, which can be cleared through Android settings.
+No account is required. Favorites, your chosen or estimated face shape, preferred frame category, and weekly collection start date are stored on your device. Face shape is estimated from a photo locally; the scan photo is not part of your saved profile. Clear the profile in Find My Style. Temporary exports are kept in the app cache, which can be cleared through Android settings.
 
 This in-app notice describes this development build. The publisher must provide its verified privacy policy, contact details and Play Store disclosures before release.''';
 
-const _terms = '''Try On Glass is a virtual preview tool for entertainment and style exploration.
+const _terms =
+    '''Try On Glass is a virtual preview tool for entertainment and style exploration.
 
-The 3D AR preview is an approximation. It does not guarantee real-world frame fit, measurements, vision correction or optical performance.
+The 3D AR preview is an approximation. It does not guarantee real-world frame fit, measurements, vision correction or optical performance. Face shape and frame recommendations are approximate style suggestions, which you can change manually.
 
 You are responsible for your own photos and for obtaining permission before using or sharing someone else's photo. Only share content that you have the right to share.
 

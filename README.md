@@ -1,6 +1,6 @@
 # Try On Glass – Android Flutter project
 
-Original implementation of the approved six-screen blue-and-white UI. Version 1.1.0+2. Flutter UI and Dart application logic, with Flutter plugins for Android camera, face detection, ads and media access. No backend, account, Firebase or paid AI API.
+Original implementation of the approved six-screen blue-and-white UI. Version 1.2.0+3. Flutter UI and Dart application logic, with Flutter plugins for Android camera, face detection, ads and media access. No backend, account, Firebase or paid AI API.
 
 ## Run on Windows
 
@@ -23,12 +23,14 @@ For local APK: `flutter build apk --debug`. Output: `build/app/outputs/flutter-a
 For Play release: configure a private upload key, real app ID and ad units, final policy disclosures, and current Play target SDK requirements; then use `flutter build appbundle --release`. The supplied release configuration uses debug signing for development only.
 
 ## Included
-- Splash, Home, Live Try-On, Try from Photo, Preview, Settings.
+- Splash, Home, Live 3D Try-On, Try from Photo, Preview, Find My Style, Settings.
 - Default front camera, switch to back, 3D head-pose tracking with NV21/YUV420 camera streams, ML Kit eye landmarks and Euler yaw/pitch/roll; no Internet required for face fitting.
-- Five local 3D frame meshes with extruded rims, bridges, translucent lenses and temple arms; original PNG thumbnails retained (2 sunglasses, 2 optical, 1 aviator).
+- 21 local 3D frames: the original five plus 16 weekly material/rim variants with extruded rims, bridges, translucent lenses, temple arms and matching PNG thumbnails.
 - Automatic fitting, manual size, X/Y position and rotation, reset. Perspective projection rotates each mesh in three dimensions; near/far temple visibility is approximated from yaw. No ARCore or device depth sensor is required. Not calibrated for optical measurements or full face-mesh occlusion.
 - Gallery imports, capture, preview, Save to "Try On Glass" album and native sharing. Full photo export rather than a screenshot of the UI.
 - Favorite frames saved locally; no login.
+- Find My Style: take a frontal camera photo or pick one from the gallery. On-device ML Kit contour detection estimates one of six face shapes (oval, round, square, heart, diamond, oblong). A rule-based ranking suggests unlocked frames, optionally filtered by preferred category. The user can correct the estimate, choose manually, and clear their local style profile. This is a style suggestion, not a biometric identity system or a calibrated measurement.
+- Weekly New Collection: eight local drops of two bundled designs each. First drop unlocks at the first launch of this version; another unlocks after every seven elapsed days using the device clock. Unlocked styles stay available. After eight drops, all 21 frames remain available and featured pairs rotate weekly; genuinely new styles then require an app update. Device-clock changes/reinstallation can affect the local schedule. No downloads, server, or account.
 - Google UMP consent and AdMob sample test app ID and test ad units. Banner on home, optional native template instead of banner, cold-start-only app-open and interstitial after completed sessions. No ads over live capture, during adjustments, or while saving/sharing.
 - In-app privacy notice and terms draft; publisher links remain configurable until publication.
 
@@ -43,11 +45,11 @@ For Play release: configure a private upload key, real app ID and ad units, fina
 ## Before release – device QA
 1. Start the app online and offline, verify Home and all navigation. Deny/regrant camera permission and test no-camera fallback.
 2. Verify front camera mirror alignment and back camera alignment with straight/tilted head and different distances; verify the glasses disappear when no face is visible. Check image delay on a lower-end device.
-3. Change all five frames, switch cameras, background/resume, return from gallery and preview. Test capture orientation and compare the capture's fit with the live preview.
+3. Change frames, including weekly unlocked ones, switch cameras, background/resume, return from gallery and preview. Test capture orientation and compare the capture's fit with the live preview.
 4. Import portrait and landscape photos and one without a face. Verify adjustment/reset, save to gallery and share output with no UI controls.
-5. Verify favorites persist after restarting. Test settings links once configured.
+5. Verify favorites and style profile persist after restarting. Scan a clear face with camera/gallery, try a recommended frame, reject unsuitable photos, correct the estimated shape, and clear the profile. Verify weekly unlocks and previously unlocked frames. Test settings links once configured.
 6. Confirm only test ads appear, Consent/Privacy Choices work where required, ad failure/offline does not block use, and full-screen ads do not interrupt camera or editing.
 7. Run flutter analyze, flutter test, debug APK build, and physical-device tests. Complete the Play Store Data safety form, host the final privacy policy, finalize app signing and replace all test IDs before production.
 
 ## Verification status
-Verified with Flutter 3.38.9: analyzer reported no errors or warnings (10 informational lints); all 12 automated tests passed, including five-model 3D rendering and head-pose projection; the Android ARM64 debug APK built successfully and its signature and archive integrity were verified. The minimum Android version for that build is Android 7.0 (API 24). Physical-device testing of camera, face tracking, gallery, save/share and ads is still pending. Build outputs are not committed to Git.
+Verified with Flutter 3.38.9: analyzer reported no errors or warnings (20 informational lints); all 21 automated tests passed, including contour geometry, offline scheduling, profile persistence, recommendations and 3D rendering for all 16 new variants; the Android ARM64 debug APK built successfully and its signature and archive integrity were verified. The minimum Android version for that build is Android 7.0 (API 24). Version 1.1.0 live 3D try-on was confirmed by the user. Device QA of the new face scan and weekly features in 1.2.0 is still pending. Build outputs are not committed to Git.

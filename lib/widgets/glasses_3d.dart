@@ -328,8 +328,22 @@ List<_Surface> _makeMesh(_Style s) {
   return out;
 }
 
+List<_Surface> _makeVariant(FrameVariant variant) {
+  final base = _styles[variant.baseId]!;
+  return _makeMesh(_Style(
+      base.outline,
+      variant.opening,
+      variant.depth,
+      Color(variant.rim),
+      Color(variant.highlight),
+      Color(variant.lens),
+      Color(variant.lowerLens),
+      doubleBridge: base.doubleBridge));
+}
+
 final _meshes = {
-  for (final entry in _styles.entries) entry.key: _makeMesh(entry.value)
+  for (final entry in _styles.entries) entry.key: _makeMesh(entry.value),
+  for (final frame in weeklyFrames) frame.id: _makeVariant(frame.variant!),
 };
 
 class _ProjectedSurface {
