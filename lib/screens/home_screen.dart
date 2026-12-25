@@ -6,6 +6,8 @@ import '../models/face_shape.dart';
 import '../services/style_profile.dart';
 import '../services/ads.dart';
 import '../widgets/theme.dart';
+import '../widgets/frame_catalog_sheet.dart';
+import '../widgets/frame_thumbnail.dart';
 import 'live_screen.dart';
 import 'photo_screen.dart';
 import 'settings_screen.dart';
@@ -108,35 +110,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _explore() async {
-    final chosen = await showModalBottomSheet<GlassesFrame>(
-      context: context,
-      backgroundColor: Colors.white,
-      showDragHandle: true,
-      isScrollControlled: true,
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(18, 0, 18, 18),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(context).height * .65,
-            child: Column(children: [
-              const Text('Explore Glasses',
-                  style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 12),
-              Expanded(
-                  child: ListView(children: [
-                for (final frame in _style.available)
-                  ListTile(
-                      leading:
-                          SizedBox(width: 70, child: Image.asset(frame.asset)),
-                      title: Text(frame.name),
-                      trailing: const Icon(Icons.chevron_right),
-                      onTap: () => Navigator.pop(context, frame)),
-              ])),
-            ]),
-          ),
-        ),
-      ),
-    );
+    final chosen = await showFrameCatalog(context);
     if (chosen != null && mounted)
       await _openLive(frame: chosen, category: chosen.category);
   }
@@ -266,7 +240,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
                   schedule: _style.schedule,
                   onTry: (frame) => _openLive(frame: frame)),
               const SizedBox(height: 24),
-              const Text('Explore Glasses',
+              Text('Explore ${_style.available.length} Glasses',
                   style: TextStyle(fontSize: 20, fontWeight: FontWeight.w800)),
               const SizedBox(height: 14),
               Row(
@@ -448,8 +422,7 @@ class _WeeklyCollection extends StatelessWidget {
                           child: Padding(
                               padding: const EdgeInsets.all(11),
                               child: Column(children: [
-                                Image.asset(frame.asset,
-                                    height: 46, fit: BoxFit.contain),
+                                FrameThumbnail(frame, height: 46, width: 130),
                                 const SizedBox(height: 7),
                                 Text(frame.name,
                                     maxLines: 1,

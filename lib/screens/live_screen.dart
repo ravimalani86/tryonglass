@@ -8,6 +8,8 @@ import '../services/face_tracking.dart';
 import '../services/favorites.dart';
 import '../services/photo_service.dart';
 import '../widgets/adjustment_panel.dart';
+import '../widgets/color_studio.dart';
+import '../services/frame_colors.dart';
 import '../widgets/frame_picker.dart';
 import '../widgets/theme.dart';
 import '../widgets/tryon_view.dart';
@@ -27,12 +29,18 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
   List<CameraDescription> _cameras = [];
   CameraController? _camera;
   CameraLensDirection _lens = CameraLensDirection.front;
-  late GlassesFrame _selected = widget.initialFrame ??
-      frames.firstWhere((f) => f.category == widget.initialCategory, orElse: () => frames.first);
+  late GlassesFrame _selected = FrameColors.instance.apply(
+      widget.initialFrame ??
+          frames.firstWhere((f) => f.category == widget.initialCategory,
+              orElse: () => frames.first));
   Adjustment _adjustment = const Adjustment();
   FacePose? _pose;
   Size? _streamSize;
-  bool _opening = false, _busy = false, _detecting = false, _expanded = false, _suspended = false;
+  bool _opening = false,
+      _busy = false,
+      _detecting = false,
+      _expanded = false,
+      _suspended = false;
   int _generation = 0, _missing = 0;
   DateTime _lastDetection = DateTime.fromMillisecondsSinceEpoch(0);
   String? _error;
@@ -46,22 +54,28 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
 
   Future<void> _openCamera() async {
     if (!mounted || _opening || _suspended || _camera != null) return;
-    setState(() { _opening = true; _error = null; });
+    setState(() {
+      _opening = true;
+      _error = null;
+    });
     final generation = ++_generation;
     CameraController? next;
     try {
       if (_cameras.isEmpty) _cameras = await availableCameras();
       if (_cameras.isEmpty) throw StateError('No camera is available.');
       final description = _cameras.firstWhere(
-        (camera) => camera.lensDirection == _lens, orElse: () => _cameras.first,
+        (camera) => camera.lensDirection == _lens,
+        orElse: () => _cameras.first,
       );
       _lens = description.lensDirection;
       // Camera2 is selected by the direct camera_android dependency.
       // YUV420 is the fallback on devices that reject NV21.
       for (final format in [ImageFormatGroup.nv21, ImageFormatGroup.yuv420]) {
         next = CameraController(
-          description, ResolutionPreset.medium,
-          enableAudio: false, imageFormatGroup: format,
+          description,
+          ResolutionPreset.medium,
+          enableAudio: false,
+          imageFormatGroup: format,
         );
         try {
           await next.initialize();
@@ -70,7 +84,8 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
         } catch (e) {
           await next.dispose();
           next = null;
-          if (e is CameraException && e.code.startsWith('CameraAccess')) rethrow;
+          if (e is CameraException && e.code.startsWith('CameraAccess'))
+            rethrow;
           if (format == ImageFormatGroup.yuv420) rethrow;
         }
       }
@@ -82,43 +97,58 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
       final current = next;
       _camera = current;
       next = null;
-      await current.startImageStream((frame) => _onFrame(frame, current, generation));
+      await current
+          .startImageStream((frame) => _onFrame(frame, current, generation));
       if (mounted && generation == _generation) setState(() {});
     } catch (e) {
       await next?.dispose();
       if (generation == _generation) {
         final old = _camera;
         _camera = null;
-        try { await old?.dispose(); } catch (_) {}
-        if (mounted) setState(() {
-          _error = e is CameraException && e.code.startsWith('CameraAccess')
-              ? 'Camera permission is required. Allow access in Android Settings.'
-              : 'Camera is not available. Please try again.';
-        });
+        try {
+          await old?.dispose();
+        } catch (_) {}
+        if (mounted)
+          setState(() {
+            _error = e is CameraException && e.code.startsWith('CameraAccess')
+                ? 'Camera permission is required. Allow access in Android Settings.'
+                : 'Camera is not available. Please try again.';
+          });
       }
     } finally {
       if (mounted) {
         setState(() => _opening = false);
-        if (generation != _generation && !_suspended && !_busy && _camera == null) {
+        if (generation != _generation &&
+            !_suspended &&
+            !_busy &&
+            _camera == null) {
           unawaited(_openCamera());
         }
       }
     }
   }
 
-  Future<void> _onFrame(CameraImage image, CameraController controller, int generation) async {
-    if (!mounted || _detecting || _busy || _suspended || generation != _generation) return;
+  Future<void> _onFrame(
+      CameraImage image, CameraController controller, int generation) async {
+    if (!mounted ||
+        _detecting ||
+        _busy ||
+        _suspended ||
+        generation != _generation) return;
     final now = DateTime.now();
     if (now.difference(_lastDetection).inMilliseconds < 90) return;
     _lastDetection = now;
     _detecting = true;
     try {
       final frame = FaceTracking.inputFromCamera(
-        image, controller.description,
-        controller.value.lockedCaptureOrientation ?? DeviceOrientation.portraitUp,
+        image,
+        controller.description,
+        controller.value.lockedCaptureOrientation ??
+            DeviceOrientation.portraitUp,
       );
       if (frame == null) return;
-      final found = await _tracking.detect(frame.image, frame.size, mirror: frame.mirror);
+      final found =
+          await _tracking.detect(frame.image, frame.size, mirror: frame.mirror);
       if (!mounted || generation != _generation || _busy) return;
       setState(() {
         _streamSize = frame.size;
@@ -147,13 +177,16 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
       try {
         if (old.value.isStreamingImages) await old.stopImageStream();
       } catch (_) {}
-      try { await old.dispose(); } catch (_) {}
+      try {
+        await old.dispose();
+      } catch (_) {}
     }
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.detached) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
       _suspended = true;
       unawaited(_closeCamera());
     } else if (state == AppLifecycleState.resumed) {
@@ -164,7 +197,9 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
 
   Future<void> _flip() async {
     if (_busy || _opening) return;
-    final target = _lens == CameraLensDirection.front ? CameraLensDirection.back : CameraLensDirection.front;
+    final target = _lens == CameraLensDirection.front
+        ? CameraLensDirection.back
+        : CameraLensDirection.front;
     if (!_cameras.any((c) => c.lensDirection == target)) {
       message(context, 'The other camera is not available.');
       return;
@@ -176,24 +211,28 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
 
   Future<void> _capture() async {
     final current = _camera;
-    if (_busy || _opening || current == null || !current.value.isInitialized) return;
+    if (_busy || _opening || current == null || !current.value.isInitialized)
+      return;
     setState(() => _busy = true);
     try {
-      final mirror = current.description.lensDirection == CameraLensDirection.front;
+      final mirror =
+          current.description.lensDirection == CameraLensDirection.front;
       if (current.value.isStreamingImages) await current.stopImageStream();
       final image = await current.takePicture();
       final photo = await PhotoService.prepare(image.path, mirror: mirror);
       await _closeCamera();
       if (!mounted) return;
       final goHome = await Navigator.of(context).push<bool>(MaterialPageRoute(
-        builder: (_) => PreviewScreen(photo: photo, frame: _selected, adjustment: _adjustment),
+        builder: (_) => PreviewScreen(
+            photo: photo, frame: _selected, adjustment: _adjustment),
       ));
       if (goHome == true && mounted) {
         Navigator.pop(context, true);
         return;
       }
     } catch (_) {
-      if (mounted) message(context, 'Could not capture your photo. Please try again.');
+      if (mounted)
+        message(context, 'Could not capture your photo. Please try again.');
       await _closeCamera();
     } finally {
       if (mounted) {
@@ -209,13 +248,18 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
     try {
       await _closeCamera();
       final file = await ImagePicker().pickImage(
-        source: ImageSource.gallery, maxWidth: 2400, maxHeight: 2400,
+        source: ImageSource.gallery,
+        maxWidth: 2400,
+        maxHeight: 2400,
       );
       if (file != null && mounted) {
         final home = await Navigator.of(context).push<bool>(MaterialPageRoute(
           builder: (_) => PhotoScreen(path: file.path, initialFrame: _selected),
         ));
-        if (home == true && mounted) { Navigator.pop(context, true); return; }
+        if (home == true && mounted) {
+          Navigator.pop(context, true);
+          return;
+        }
       }
     } catch (_) {
       if (mounted) message(context, 'Could not open your gallery.');
@@ -228,13 +272,23 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
   }
 
   Future<void> _adjust() => showAdjustment(
-    context, _adjustment, (next) { if (mounted) setState(() => _adjustment = next); },
-  );
+        context,
+        _adjustment,
+        (next) {
+          if (mounted) setState(() => _adjustment = next);
+        },
+      );
+
+  Future<void> _colors() async {
+    final result = await showColorStudio(context, _selected);
+    if (result != null && mounted) setState(() => _selected = result);
+  }
 
   Widget _cameraView() {
     final controller = _camera;
     if (_error != null) {
-      return Center(child: Padding(
+      return Center(
+          child: Padding(
         padding: const EdgeInsets.all(25),
         child: Column(mainAxisSize: MainAxisSize.min, children: [
           const Icon(Icons.no_photography_outlined, size: 54, color: blue),
@@ -242,7 +296,8 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
           Text(_error!, textAlign: TextAlign.center),
           const SizedBox(height: 12),
           OutlinedButton(onPressed: _openCamera, child: const Text('Retry')),
-          TextButton(onPressed: _choosePhoto, child: const Text('Try from Photo')),
+          TextButton(
+              onPressed: _choosePhoto, child: const Text('Try from Photo')),
         ]),
       ));
     }
@@ -252,28 +307,51 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
     final raw = controller.value.previewSize!;
     final size = _streamSize ?? Size(raw.height, raw.width);
     return TryOnView(
-      image: CameraPreview(controller), sourceSize: size,
-      pose: _pose, frame: _selected, adjustment: _adjustment, fit: BoxFit.cover,
+      image: CameraPreview(controller),
+      sourceSize: size,
+      pose: _pose,
+      frame: _selected,
+      adjustment: _adjustment,
+      fit: BoxFit.cover,
       foreground: Stack(children: [
         if (_pose == null && !_busy)
-          const Align(alignment: Alignment.topCenter, child: Padding(
-            padding: EdgeInsets.only(top: 13),
-            child: _CameraHint(),
-          )),
+          const Align(
+              alignment: Alignment.topCenter,
+              child: Padding(
+                padding: EdgeInsets.only(top: 13),
+                child: _CameraHint(),
+              )),
         Positioned(
-          right: 11, bottom: 14,
+          right: 11,
+          bottom: 14,
           child: Column(children: [
-            _RoundTool(icon: _expanded ? Icons.fullscreen_exit : Icons.fullscreen, tooltip: 'Expand camera',
-              onTap: () => setState(() => _expanded = !_expanded)),
+            _RoundTool(
+                icon: _expanded ? Icons.fullscreen_exit : Icons.fullscreen,
+                tooltip: 'Expand camera',
+                onTap: () => setState(() => _expanded = !_expanded)),
             const SizedBox(height: 9),
-            _RoundTool(icon: Icons.cameraswitch_outlined, tooltip: 'Switch camera', onTap: _busy ? null : _flip),
+            _RoundTool(
+                icon: Icons.cameraswitch_outlined,
+                tooltip: 'Switch camera',
+                onTap: _busy ? null : _flip),
             const SizedBox(height: 9),
-            _RoundTool(icon: Icons.tune, tooltip: 'Adjust glasses', onTap: _busy ? null : _adjust),
+            _RoundTool(
+                icon: Icons.tune,
+                tooltip: 'Adjust glasses',
+                onTap: _busy ? null : _adjust),
+            const SizedBox(height: 9),
+            _RoundTool(
+                icon: Icons.palette_outlined,
+                tooltip: 'Customize colors',
+                onTap: _busy ? null : _colors),
           ]),
         ),
         if (_busy)
-          const Positioned.fill(child: ColoredBox(
-            color: Color(0x44000000), child: Center(child: CircularProgressIndicator(color: Colors.white)),
+          const Positioned.fill(
+              child: ColoredBox(
+            color: Color(0x44000000),
+            child:
+                Center(child: CircularProgressIndicator(color: Colors.white)),
           )),
       ]),
     );
@@ -281,57 +359,84 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: const Text('Live 3D Try-On'),
-      actions: [
-        IconButton(tooltip: 'Switch camera', onPressed: _busy ? null : _flip, icon: const Icon(Icons.cameraswitch_outlined)),
-        const SizedBox(width: 4),
-      ],
-    ),
-    body: SafeArea(
-      top: false,
-      child: Column(children: [
-        Expanded(child: ClipRRect(
-          borderRadius: const BorderRadius.vertical(bottom: Radius.circular(18)),
-          child: ColoredBox(color: const Color(0xFFDCE6F2), child: _cameraView()),
-        )),
-        if (!_expanded) ...[
-          const SizedBox(height: 10),
-          FramePicker(selected: _selected, initialCategory: widget.initialCategory,
-            onSelect: (frame) => setState(() => _selected = frame)),
-          const SizedBox(height: 7),
-        ],
-        Padding(
-          padding: const EdgeInsets.fromLTRB(26, 6, 26, 12),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              _RoundTool(icon: Icons.image_outlined, tooltip: 'Choose photo', onTap: _busy ? null : _choosePhoto),
-              Semantics(
-                button: true, label: 'Capture photo',
-                child: GestureDetector(onTap: _busy || _opening || _camera == null ? null : _capture,
-                  child: Container(
-                    width: 75, height: 75,
-                    padding: const EdgeInsets.all(5),
-                    decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: blue, width: 2.5)),
-                    child: DecoratedBox(decoration: BoxDecoration(
-                      color: _busy || _opening || _camera == null ? const Color(0xFFAEC8E9) : blue,
-                      shape: BoxShape.circle,
-                    )),
-                  ),
-                ),
-              ),
-              ListenableBuilder(listenable: Favorites.instance, builder: (_, __) => _RoundTool(
-                icon: Favorites.instance.contains(_selected.id) ? Icons.star : Icons.star_border,
-                tooltip: 'Favorite glasses',
-                onTap: () => Favorites.instance.toggle(_selected.id),
-              )),
-            ],
-          ),
+        appBar: AppBar(
+          title: const Text('Live 3D Try-On'),
+          actions: [
+            IconButton(
+                tooltip: 'Switch camera',
+                onPressed: _busy ? null : _flip,
+                icon: const Icon(Icons.cameraswitch_outlined)),
+            const SizedBox(width: 4),
+          ],
         ),
-      ]),
-    ),
-  );
+        body: SafeArea(
+          top: false,
+          child: Column(children: [
+            Expanded(
+                child: ClipRRect(
+              borderRadius:
+                  const BorderRadius.vertical(bottom: Radius.circular(18)),
+              child: ColoredBox(
+                  color: const Color(0xFFDCE6F2), child: _cameraView()),
+            )),
+            if (!_expanded) ...[
+              const SizedBox(height: 10),
+              FramePicker(
+                  selected: _selected,
+                  initialCategory: widget.initialCategory,
+                  onSelect: (frame) => setState(
+                      () => _selected = FrameColors.instance.apply(frame))),
+              const SizedBox(height: 7),
+            ],
+            Padding(
+              padding: const EdgeInsets.fromLTRB(26, 6, 26, 12),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _RoundTool(
+                      icon: Icons.image_outlined,
+                      tooltip: 'Choose photo',
+                      onTap: _busy ? null : _choosePhoto),
+                  Semantics(
+                    button: true,
+                    label: 'Capture photo',
+                    child: GestureDetector(
+                      onTap: _busy || _opening || _camera == null
+                          ? null
+                          : _capture,
+                      child: Container(
+                        width: 75,
+                        height: 75,
+                        padding: const EdgeInsets.all(5),
+                        decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: blue, width: 2.5)),
+                        child: DecoratedBox(
+                            decoration: BoxDecoration(
+                          color: _busy || _opening || _camera == null
+                              ? const Color(0xFFAEC8E9)
+                              : blue,
+                          shape: BoxShape.circle,
+                        )),
+                      ),
+                    ),
+                  ),
+                  ListenableBuilder(
+                      listenable: Favorites.instance,
+                      builder: (_, __) => _RoundTool(
+                            icon: Favorites.instance.contains(_selected.id)
+                                ? Icons.star
+                                : Icons.star_border,
+                            tooltip: 'Favorite glasses',
+                            onTap: () =>
+                                Favorites.instance.toggle(_selected.id),
+                          )),
+                ],
+              ),
+            ),
+          ]),
+        ),
+      );
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
@@ -345,25 +450,34 @@ class _CameraHint extends StatelessWidget {
   const _CameraHint();
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: const Color(0xB5000000), borderRadius: BorderRadius.circular(16)),
-    child: const Padding(
-      padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-      child: Text('Position your face in the camera', style: TextStyle(color: Colors.white, fontSize: 13)),
-    ),
-  );
+        decoration: BoxDecoration(
+            color: const Color(0xB5000000),
+            borderRadius: BorderRadius.circular(16)),
+        child: const Padding(
+          padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          child: Text('Position your face in the camera',
+              style: TextStyle(color: Colors.white, fontSize: 13)),
+        ),
+      );
 }
 
 class _RoundTool extends StatelessWidget {
   final IconData icon;
   final String tooltip;
   final VoidCallback? onTap;
-  const _RoundTool({required this.icon, required this.tooltip, required this.onTap});
+  const _RoundTool(
+      {required this.icon, required this.tooltip, required this.onTap});
   @override
   Widget build(BuildContext context) => Material(
-    color: Colors.white, shape: const CircleBorder(), elevation: 2,
-    child: IconButton(
-      tooltip: tooltip, onPressed: onTap, icon: Icon(icon, color: onTap == null ? Colors.grey : ink),
-      iconSize: 25, constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-    ),
-  );
+        color: Colors.white,
+        shape: const CircleBorder(),
+        elevation: 2,
+        child: IconButton(
+          tooltip: tooltip,
+          onPressed: onTap,
+          icon: Icon(icon, color: onTap == null ? Colors.grey : ink),
+          iconSize: 25,
+          constraints: const BoxConstraints.tightFor(width: 48, height: 48),
+        ),
+      );
 }

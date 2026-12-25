@@ -6,6 +6,8 @@ import '../services/ads.dart';
 import '../services/face_shape_service.dart';
 import '../services/style_profile.dart';
 import '../widgets/theme.dart';
+import '../widgets/frame_thumbnail.dart';
+import '../services/frame_colors.dart';
 import 'live_screen.dart';
 import 'photo_screen.dart';
 
@@ -263,7 +265,9 @@ class _StyleScreenState extends State<StyleScreen> {
                                               horizontal: 12, vertical: 6),
                                       leading: SizedBox(
                                           width: 82,
-                                          child: Image.asset(frame.asset)),
+                                          child: FrameThumbnail(FrameColors
+                                              .instance
+                                              .apply(frame))),
                                       title: Text(frame.name,
                                           style: const TextStyle(
                                               fontWeight: FontWeight.w700)),

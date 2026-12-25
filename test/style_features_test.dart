@@ -70,7 +70,7 @@ void main() {
         final s =
             WeeklySchedule(start, start.add(Duration(days: (week - 1) * 7)));
         expect(s.week, week);
-        expect(s.available.length, 5 + week * 2);
+        expect(s.available.length, 101 + week * 2);
         expect(s.featured.length, 2);
         expect(s.featured.every((f) => f.unlockWeek == week), true);
         expect(s.isNewDrop, true);
@@ -87,7 +87,7 @@ void main() {
     });
     test('never relocks and rotates honest weekly picks after week eight', () {
       final later = WeeklySchedule(start, start.add(const Duration(days: 56)));
-      expect(later.available.length, 21);
+      expect(later.available.length, 117);
       expect(later.isNewDrop, false);
       expect(later.featuredWeek, 1);
       expect(
@@ -95,7 +95,7 @@ void main() {
                   previousWeek: 5)
               .available
               .length,
-          15);
+          111);
     });
   });
   test('recommendations match face shape, preference and unlocked inventory',
@@ -117,7 +117,7 @@ void main() {
       'all sixteen new variants have PNG thumbnails and real 3D material rendering',
       () async {
     expect(weeklyFrames.length, 16);
-    expect(allFrames.map((f) => f.id).toSet().length, 21);
+    expect(allFrames.map((f) => f.id).toSet().length, 117);
     Future<List<int>> render(GlassesFrame frame) async {
       final r = ui.PictureRecorder();
       drawGlasses3D(Canvas(r),

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'services/favorites.dart';
+import 'services/frame_colors.dart';
 import 'services/style_profile.dart';
 import 'services/local_notifications.dart';
 import 'screens/splash_screen.dart';
@@ -20,6 +21,9 @@ Future<void> main() async {
   } catch (_) {}
   try {
     await StyleProfile.instance.load();
+  } catch (_) {}
+  try {
+    await FrameColors.instance.load();
   } catch (_) {}
   await LocalNotifications.instance.sync();
   runApp(const TryOnGlassApp());

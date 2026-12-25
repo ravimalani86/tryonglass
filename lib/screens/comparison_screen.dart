@@ -6,6 +6,9 @@ import '../services/photo_service.dart';
 import '../services/look_store.dart';
 import '../services/style_profile.dart';
 import '../widgets/theme.dart';
+import '../widgets/frame_catalog_sheet.dart';
+import '../widgets/color_studio.dart';
+import '../services/frame_colors.dart';
 import '../widgets/tryon_view.dart';
 
 class ComparisonScreen extends StatefulWidget {
@@ -23,9 +26,10 @@ class ComparisonScreen extends StatefulWidget {
 
 class _ComparisonScreenState extends State<ComparisonScreen> {
   late TryOnPhoto? _photo = widget.photo;
-  late GlassesFrame _left = widget.initialFrame ?? frames.first;
-  late GlassesFrame _right =
-      StyleProfile.instance.available.firstWhere((f) => f.id != _left.id);
+  late GlassesFrame _left =
+      FrameColors.instance.apply(widget.initialFrame ?? frames.first);
+  late GlassesFrame _right = FrameColors.instance.apply(
+      StyleProfile.instance.available.firstWhere((f) => f.id != _left.id));
   late Adjustment _adjustment = widget.adjustment;
   bool _busy = false, _saved = false;
 
@@ -54,30 +58,8 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
   }
 
   Future<void> _select(bool left) async {
-    final selected = await showModalBottomSheet<GlassesFrame>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (context) => SafeArea(
-                child: SizedBox(
-              height: MediaQuery.sizeOf(context).height * .60,
-              child: ListView(
-                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                  children: [
-                    const Text('Choose glasses',
-                        style: TextStyle(
-                            fontSize: 20, fontWeight: FontWeight.w800)),
-                    for (final frame in StyleProfile.instance.available)
-                      ListTile(
-                          leading: SizedBox(
-                              width: 80, child: Image.asset(frame.asset)),
-                          title: Text(frame.name),
-                          trailing: frame.id == (left ? _left : _right).id
-                              ? const Icon(Icons.check, color: blue)
-                              : null,
-                          onTap: () => Navigator.pop(context, frame)),
-                  ]),
-            )));
+    final selected =
+        await showFrameCatalog(context, selected: left ? _left : _right);
     if (selected != null && mounted)
       setState(() {
         if (left) {
@@ -85,6 +67,19 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
           _left = selected;
         } else {
           if (selected.id == _left.id) _left = _right;
+          _right = selected;
+        }
+        _saved = false;
+      });
+  }
+
+  Future<void> _colors(bool left) async {
+    final selected = await showColorStudio(context, left ? _left : _right);
+    if (selected != null && mounted)
+      setState(() {
+        if (left) {
+          _left = selected;
+        } else {
           _right = selected;
         }
         _saved = false;
@@ -143,7 +138,11 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
               TextButton.icon(
                   onPressed: _busy ? null : () => _select(left),
                   icon: const Icon(Icons.swap_horiz, size: 17),
-                  label: const Text('Change'))
+                  label: const Text('Change')),
+              TextButton.icon(
+                  onPressed: _busy ? null : () => _colors(left),
+                  icon: const Icon(Icons.palette_outlined, size: 17),
+                  label: const Text('Colors'))
             ])));
   }
 

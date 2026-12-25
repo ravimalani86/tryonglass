@@ -218,6 +218,252 @@ const _styles = <String, _Style>{
     70,
   ], .94, .019, Color(0xff1c354e), Color(0xff567c94), Color(0x11b8daec),
       Color(0x09dff2fb)),
+  'cat_eye': _Style([
+    66,
+    83,
+    135,
+    90,
+    350,
+    90,
+    458,
+    118,
+    490,
+    131,
+    493,
+    172,
+    476,
+    225,
+    447,
+    315,
+    350,
+    361,
+    260,
+    338,
+    155,
+    315,
+    109,
+    248,
+    84,
+    164,
+    66,
+    110,
+    61,
+    83,
+    66,
+    83
+  ], .885, .027, Color(0xff353038), Color(0xff9e7285), Color(0x10cee9f6),
+      Color(0x05f0f8ff)),
+  'rectangle': _Style([
+    75,
+    124,
+    125,
+    104,
+    384,
+    104,
+    458,
+    121,
+    483,
+    126,
+    487,
+    151,
+    484,
+    185,
+    480,
+    269,
+    459,
+    300,
+    421,
+    308,
+    350,
+    320,
+    164,
+    319,
+    107,
+    299,
+    82,
+    281,
+    67,
+    149,
+    75,
+    124
+  ], .925, .024, Color(0xff20252e), Color(0xffa4b5bd), Color(0x10cee9f6),
+      Color(0x05f0f8ff)),
+  'hexagon': _Style([
+    101,
+    108,
+    160,
+    93,
+    358,
+    93,
+    415,
+    108,
+    452,
+    135,
+    478,
+    165,
+    482,
+    211,
+    466,
+    265,
+    437,
+    306,
+    408,
+    331,
+    320,
+    348,
+    198,
+    348,
+    151,
+    331,
+    110,
+    304,
+    75,
+    251,
+    71,
+    206,
+    72,
+    160,
+    85,
+    132,
+    101,
+    108
+  ], .96, .015, Color(0xff7c6957), Color(0xffd8c7a7), Color(0x10cee9f6),
+      Color(0x05f0f8ff)),
+  'browline': _Style([
+    65,
+    115,
+    142,
+    76,
+    362,
+    71,
+    460,
+    110,
+    482,
+    123,
+    490,
+    145,
+    482,
+    212,
+    478,
+    300,
+    418,
+    350,
+    287,
+    350,
+    159,
+    350,
+    99,
+    309,
+    83,
+    244,
+    68,
+    185,
+    56,
+    138,
+    65,
+    115
+  ], .895, .026, Color(0xff27222a), Color(0xff826b58), Color(0x10cee9f6),
+      Color(0x05f0f8ff)),
+  'oval': _Style([
+    284,
+    108,
+    402,
+    108,
+    485,
+    149,
+    485,
+    215,
+    485,
+    282,
+    402,
+    326,
+    284,
+    326,
+    165,
+    326,
+    83,
+    282,
+    83,
+    215,
+    83,
+    149,
+    165,
+    108,
+    284,
+    108
+  ], .95, .019, Color(0xff586975), Color(0xffc0d5e1), Color(0x10cee9f6),
+      Color(0x05f0f8ff)),
+  'square_sun': _Style([
+    87,
+    76,
+    160,
+    63,
+    371,
+    63,
+    456,
+    82,
+    480,
+    91,
+    489,
+    124,
+    488,
+    168,
+    485,
+    285,
+    463,
+    357,
+    431,
+    371,
+    358,
+    389,
+    163,
+    389,
+    119,
+    364,
+    78,
+    341,
+    64,
+    118,
+    87,
+    76
+  ], .875, .034, Color(0xff252832), Color(0xff656c79), Color(0xe2212934),
+      Color(0xbc535c67)),
+  'navigator': _Style([
+    76,
+    90,
+    145,
+    71,
+    372,
+    72,
+    453,
+    94,
+    480,
+    112,
+    491,
+    150,
+    482,
+    214,
+    471,
+    310,
+    433,
+    350,
+    389,
+    356,
+    294,
+    365,
+    173,
+    356,
+    122,
+    326,
+    81,
+    289,
+    55,
+    136,
+    76,
+    90
+  ], .95, .019, Color(0xff8c7850), Color(0xffe7d8aa), Color(0xd3224e75),
+      Color(0xaa82b6d1),
+      doubleBridge: true),
 };
 
 List<Offset> _sample(List<double> p) {
@@ -328,23 +574,37 @@ List<_Surface> _makeMesh(_Style s) {
   return out;
 }
 
-List<_Surface> _makeVariant(FrameVariant variant) {
-  final base = _styles[variant.baseId]!;
-  return _makeMesh(_Style(
-      base.outline,
-      variant.opening,
-      variant.depth,
-      Color(variant.rim),
-      Color(variant.highlight),
-      Color(variant.lens),
-      Color(variant.lowerLens),
+/// Build on demand and evict old meshes so the expanded catalog does not
+/// allocate every model at startup. Custom colors are part of the cache key.
+final _meshes = <String, List<_Surface>>{};
+List<_Surface> _meshFor(GlassesFrame frame) {
+  final key = '${frame.id}:${frame.rimOverride}:${frame.lensOverride?.name}';
+  final cached = _meshes.remove(key);
+  if (cached != null) {
+    _meshes[key] = cached;
+    return cached;
+  }
+  final v = frame.variant;
+  final base = _styles[frame.modelId] ?? _styles.values.first;
+  final rim = frame.rimOverride == null
+      ? (v == null ? base.rim : Color(v.rim))
+      : Color(frame.rimOverride!);
+  final highlight = frame.rimOverride == null
+      ? (v == null ? base.highlight : Color(v.highlight))
+      : Color.lerp(rim, Colors.white, .34)!;
+  final lens = frame.lensOverride == null
+      ? (v == null ? base.lens : Color(v.lens))
+      : Color(frame.lensOverride!.top);
+  final lower = frame.lensOverride == null
+      ? (v == null ? base.lowerLens : Color(v.lowerLens))
+      : Color(frame.lensOverride!.bottom);
+  final mesh = _makeMesh(_Style(base.outline, v?.opening ?? base.opening,
+      v?.depth ?? base.thickness, rim, highlight, lens, lower,
       doubleBridge: base.doubleBridge));
+  if (_meshes.length >= 36) _meshes.remove(_meshes.keys.first);
+  _meshes[key] = mesh;
+  return mesh;
 }
-
-final _meshes = {
-  for (final entry in _styles.entries) entry.key: _makeMesh(entry.value),
-  for (final frame in weeklyFrames) frame.id: _makeVariant(frame.variant!),
-};
 
 class _ProjectedSurface {
   final _Surface source;
@@ -358,7 +618,7 @@ class _ProjectedSurface {
 /// Shared 3D renderer for camera, imported photos and full-size image export.
 void drawGlasses3D(Canvas canvas, FacePose pose, GlassesFrame frame) {
   if (!pose.width.isFinite || pose.width <= 0) return;
-  final surfaces = _meshes[frame.id] ?? _meshes.values.first;
+  final surfaces = _meshFor(frame);
   final projected = <_ProjectedSurface>[];
   for (final s in surfaces) {
     // Approximate face occlusion: the far temple sits behind the face.

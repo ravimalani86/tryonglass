@@ -7,6 +7,8 @@ import '../services/look_store.dart';
 import 'comparison_screen.dart';
 import '../services/photo_service.dart';
 import '../widgets/adjustment_panel.dart';
+import '../widgets/color_studio.dart';
+import '../services/frame_colors.dart';
 import '../widgets/theme.dart';
 import '../widgets/tryon_view.dart';
 
@@ -24,6 +26,7 @@ class PreviewScreen extends StatefulWidget {
 }
 
 class _PreviewScreenState extends State<PreviewScreen> {
+  late GlassesFrame _frame = FrameColors.instance.apply(widget.frame);
   late Adjustment _adjustment = widget.adjustment;
   File? _export;
   bool _busy = false, _savedLook = false;
@@ -40,10 +43,19 @@ class _PreviewScreenState extends State<PreviewScreen> {
   void _adjust(AdjustMode mode) =>
       showAdjustment(context, _adjustment, _update, mode: mode);
 
+  Future<void> _colors() async {
+    final next = await showColorStudio(context, _frame);
+    if (next != null && mounted)
+      setState(() {
+        _frame = next;
+        _export = null;
+        _savedLook = false;
+      });
+  }
+
   Future<File> _render() async {
     if (_export != null && await _export!.exists()) return _export!;
-    final file =
-        await PhotoService.render(widget.photo, widget.frame, _adjustment);
+    final file = await PhotoService.render(widget.photo, _frame, _adjustment);
     _export = file;
     return file;
   }
@@ -76,8 +88,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
     setState(() => _busy = true);
     try {
       final file = await _render();
-      await LookStore.instance
-          .save(file, title: widget.frame.name, kind: 'Try-on');
+      await LookStore.instance.save(file, title: _frame.name, kind: 'Try-on');
       if (mounted) {
         setState(() => _savedLook = true);
         message(context, 'Saved to My Looks.');
@@ -110,6 +121,10 @@ class _PreviewScreenState extends State<PreviewScreen> {
           title: const Text('Preview'),
           actions: [
             IconButton(
+                tooltip: 'Customize colors',
+                icon: const Icon(Icons.palette_outlined),
+                onPressed: _busy ? null : _colors),
+            IconButton(
               tooltip: 'Home',
               icon: const Icon(Icons.home_outlined, size: 27),
               onPressed: _busy ? null : () => Navigator.pop(context, true),
@@ -129,7 +144,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     image: Image.file(widget.photo.file, fit: BoxFit.fill),
                     sourceSize: widget.photo.size,
                     pose: widget.photo.pose,
-                    frame: widget.frame,
+                    frame: _frame,
                     adjustment: _adjustment,
                   ),
                 ),
@@ -197,7 +212,7 @@ class _PreviewScreenState extends State<PreviewScreen> {
                                   MaterialPageRoute(
                                       builder: (_) => ComparisonScreen(
                                           photo: widget.photo,
-                                          initialFrame: widget.frame,
+                                          initialFrame: _frame,
                                           adjustment: _adjustment))),
                           icon: const Icon(Icons.compare_outlined),
                           label: const Text('Compare'))),

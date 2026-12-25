@@ -117,7 +117,10 @@ List<GlassesFrame> recommendFrames(
     {FrameCategory? preferredCategory, int limit = 6}) {
   final order = shape.preferredModels;
   int score(GlassesFrame f) =>
-      (order.length - order.indexOf(f.modelId)) * 10 +
+      (order.contains(f.recommendationId)
+              ? order.length - order.indexOf(f.recommendationId)
+              : 0) *
+          10 +
       (preferredCategory == f.category ? 60 : 0) +
       (f.unlockWeek > 0 ? 2 : 0);
   final eligible = preferredCategory == null
@@ -127,5 +130,15 @@ List<GlassesFrame> recommendFrames(
       final byScore = score(b).compareTo(score(a));
       return byScore != 0 ? byScore : a.id.compareTo(b.id);
     });
-  return sorted.take(limit).toList(growable: false);
+  // Show a variety of recommended silhouettes before more colorways.
+  final chosen = <GlassesFrame>[], used = <String>{};
+  for (final frame in sorted) {
+    if (used.add(frame.modelId)) chosen.add(frame);
+    if (chosen.length >= limit) return chosen;
+  }
+  for (final frame in sorted) {
+    if (!chosen.contains(frame)) chosen.add(frame);
+    if (chosen.length >= limit) break;
+  }
+  return chosen;
 }

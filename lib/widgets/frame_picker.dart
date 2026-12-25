@@ -3,6 +3,9 @@ import '../models/glasses.dart';
 import '../services/favorites.dart';
 import '../services/style_profile.dart';
 import 'theme.dart';
+import 'frame_thumbnail.dart';
+import 'frame_catalog_sheet.dart';
+import '../services/frame_colors.dart';
 
 class FramePicker extends StatefulWidget {
   final GlassesFrame selected;
@@ -31,8 +34,8 @@ class _FramePickerState extends State<FramePicker> {
   };
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable:
-            Listenable.merge([Favorites.instance, StyleProfile.instance]),
+        listenable: Listenable.merge(
+            [Favorites.instance, StyleProfile.instance, FrameColors.instance]),
         builder: (context, _) {
           final profile = StyleProfile.instance;
           final visible = _filter == 'recommended'
@@ -54,33 +57,44 @@ class _FramePickerState extends State<FramePicker> {
             children: [
               SizedBox(
                 height: 39,
-                child: ListView(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [
-                    for (final entry in labels.entries)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 7),
-                        child: ChoiceChip(
-                          label: Text(entry.value),
-                          selected: _filter == entry.key,
-                          showCheckmark: false,
-                          selectedColor: blue,
-                          backgroundColor: const Color(0xFFE6EDF5),
-                          labelStyle: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: _filter == entry.key ? Colors.white : ink,
+                child: Row(children: [
+                  Expanded(
+                      child: ListView(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.only(left: 16),
+                    children: [
+                      for (final entry in labels.entries)
+                        Padding(
+                          padding: const EdgeInsets.only(right: 7),
+                          child: ChoiceChip(
+                            label: Text(entry.value),
+                            selected: _filter == entry.key,
+                            showCheckmark: false,
+                            selectedColor: blue,
+                            backgroundColor: const Color(0xFFE6EDF5),
+                            labelStyle: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w700,
+                              color: _filter == entry.key ? Colors.white : ink,
+                            ),
+                            padding: const EdgeInsets.symmetric(horizontal: 2),
+                            shape: const StadiumBorder(),
+                            side: BorderSide.none,
+                            onSelected: (_) =>
+                                setState(() => _filter = entry.key),
                           ),
-                          padding: const EdgeInsets.symmetric(horizontal: 2),
-                          shape: const StadiumBorder(),
-                          side: BorderSide.none,
-                          onSelected: (_) =>
-                              setState(() => _filter = entry.key),
                         ),
-                      ),
-                  ],
-                ),
+                    ],
+                  )),
+                  IconButton(
+                      tooltip: 'Browse all designs',
+                      icon: const Icon(Icons.search, color: blue),
+                      onPressed: () async {
+                        final result = await showFrameCatalog(context,
+                            selected: widget.selected);
+                        if (result != null && mounted) widget.onSelect(result);
+                      }),
+                ]),
               ),
               const SizedBox(height: 9),
               SizedBox(
@@ -96,8 +110,11 @@ class _FramePickerState extends State<FramePicker> {
                         itemCount: visible.length,
                         separatorBuilder: (_, __) => const SizedBox(width: 9),
                         itemBuilder: (context, i) {
-                          final item = visible[i];
-                          final selected = item.id == widget.selected.id;
+                          final raw = visible[i];
+                          final selected = raw.id == widget.selected.id;
+                          final item = selected
+                              ? widget.selected
+                              : FrameColors.instance.apply(raw);
                           return Semantics(
                             label: item.name,
                             selected: selected,
@@ -125,10 +142,8 @@ class _FramePickerState extends State<FramePicker> {
                                         mainAxisAlignment:
                                             MainAxisAlignment.center,
                                         children: [
-                                          Image.asset(item.asset,
-                                              width: 78,
-                                              height: 35,
-                                              fit: BoxFit.contain),
+                                          FrameThumbnail(item,
+                                              width: 78, height: 35),
                                           const SizedBox(height: 4),
                                           Text(item.name,
                                               maxLines: 1,

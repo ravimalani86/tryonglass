@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 part 'weekly_catalog.dart';
+part 'expanded_catalog.dart';
 
 enum FrameCategory { sunglasses, eyeglasses, aviators }
 
@@ -10,7 +11,17 @@ class GlassesFrame {
   final String name;
   final FrameCategory category;
   final FrameVariant? variant;
-  const GlassesFrame(this.id, this.name, this.category, {this.variant});
+  final int? rimOverride;
+  final LensTint? lensOverride;
+  const GlassesFrame(this.id, this.name, this.category,
+      {this.variant, this.rimOverride, this.lensOverride});
+  bool get hasCustomColors => rimOverride != null || lensOverride != null;
+  bool get hasBundledThumbnail => variant == null || unlockWeek > 0;
+  String get recommendationId => variant?.recommendationBase ?? modelId;
+  GlassesFrame withColors({int? rim, LensTint? lens}) =>
+      GlassesFrame(id, name, category,
+          variant: variant, rimOverride: rim, lensOverride: lens);
+
   String get modelId => variant?.baseId ?? id;
   int get unlockWeek => variant?.week ?? 0;
   String get asset => 'assets/glasses/$id.png';
@@ -32,11 +43,31 @@ class FrameVariant {
   final int week;
   final int rim, highlight, lens, lowerLens;
   final double opening, depth;
+  final String? recommendationBase;
   const FrameVariant(this.baseId, this.week, this.rim, this.highlight,
-      this.lens, this.lowerLens, this.opening, this.depth);
+      this.lens, this.lowerLens, this.opening, this.depth,
+      {this.recommendationBase});
 }
 
-const allFrames = <GlassesFrame>[...frames, ...weeklyFrames];
+final allFrames = List<GlassesFrame>.unmodifiable(
+    [...frames, ...libraryFrames, ...weeklyFrames]);
+
+enum LensTint {
+  clear('Clear', 0x0ccee9f6, 0x05f0f8ff),
+  smoke('Smoke', 0xc9212934, 0x94535c67),
+  amber('Amber', 0xc9814f24, 0x9ec99758),
+  ocean('Ocean', 0xc51c609c, 0x984ab8db),
+  rose('Rose', 0xbaa34466, 0x91ed9fb3),
+  green('Forest', 0xc3326750, 0x956fa88d),
+  violet('Violet', 0xc4563b83, 0x918c75bd),
+  sunset('Sunset', 0xc9b45b36, 0x86f4b863),
+  ice('Ice', 0x68a4cce1, 0x28effaff),
+  dark('Dark', 0xe8151820, 0xd02c3545);
+
+  final String label;
+  final int top, bottom;
+  const LensTint(this.label, this.top, this.bottom);
+}
 
 /// Coordinates are in the upright source image, before its display fit.
 class FacePose {

@@ -95,7 +95,7 @@ class SettingsScreen extends StatelessWidget {
                     : const SizedBox.shrink()),
             const SizedBox(height: 22),
             const Center(
-                child: Text('Version 1.3.0',
+                child: Text('Version 1.4.0',
                     style: TextStyle(color: Color(0xFF7A8598), fontSize: 12))),
           ],
         )),
@@ -183,7 +183,7 @@ Advertising
 
 The app uses Google AdMob. Its SDK may process device identifiers, advertising data and other information under Google's privacy policies. If required, you can manage advertising choices through the app's privacy options.
 
-No account is required. Favorites, your chosen or estimated face shape, preferred frame category, and weekly collection start date are stored on your device. Face shape is estimated from a photo locally; the scan photo is not part of your saved profile. Clear the profile in Find My Style. My Looks stores only previews and comparisons you explicitly save in app-private storage. Delete saved copies from My Looks. Weekly reminders are optional and scheduled on your device; no push service is used. Temporary exports are kept in the app cache, which can be cleared through Android settings.
+No account is required. Favorites, custom frame/lens colors, your chosen or estimated face shape, preferred frame category, and weekly collection start date are stored on your device. Face shape is estimated from a photo locally; the scan photo is not part of your saved profile. Clear the profile in Find My Style. My Looks stores only previews and comparisons you explicitly save in app-private storage. Delete saved copies from My Looks. Weekly reminders are optional and scheduled on your device; no push service is used. Temporary exports are kept in the app cache, which can be cleared through Android settings.
 
 This in-app notice describes this development build. The publisher must provide its verified privacy policy, contact details and Play Store disclosures before release.''';
 
