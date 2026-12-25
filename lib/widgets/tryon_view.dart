@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
 import 'glasses_3d.dart';
 
 /// Display both the native preview and overlay with the same center-crop
@@ -12,6 +13,10 @@ class TryOnView extends StatelessWidget {
   final Size? previewSize;
   final FacePose? pose;
   final ValueListenable<FacePose?>? livePose;
+  final List<FaceLook>? groupLooks;
+  final ValueListenable<List<FaceLook>>? liveLooks;
+  final bool showFaceNumbers;
+  final int? selectedFaceId;
   final GlassesFrame frame;
   final Adjustment adjustment;
   final BoxFit fit;
@@ -23,6 +28,10 @@ class TryOnView extends StatelessWidget {
     this.previewSize,
     required this.pose,
     this.livePose,
+    this.groupLooks,
+    this.liveLooks,
+    this.showFaceNumbers = false,
+    this.selectedFaceId,
     required this.frame,
     required this.adjustment,
     this.fit = BoxFit.contain,
@@ -56,6 +65,13 @@ class TryOnView extends StatelessWidget {
                   child: CustomPaint(
                       painter: Glasses3DPainter(
                           current.adjusted(adjustment), frame, src, dest)));
+          Widget groupOverlay(List<FaceLook> looks) => looks.isEmpty
+              ? const SizedBox.expand()
+              : IgnorePointer(
+                  child: CustomPaint(
+                      painter: GroupGlassesPainter(looks, src, dest,
+                          showNumbers: showFaceNumbers,
+                          selectedId: selectedFaceId)));
           return ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -71,11 +87,18 @@ class TryOnView extends StatelessWidget {
                   ),
                 ),
                 RepaintBoundary(
-                    child: livePose == null
-                        ? overlay(pose)
-                        : ValueListenableBuilder<FacePose?>(
-                            valueListenable: livePose!,
-                            builder: (_, current, __) => overlay(current))),
+                    child: liveLooks != null
+                        ? ValueListenableBuilder<List<FaceLook>>(
+                            valueListenable: liveLooks!,
+                            builder: (_, looks, __) => groupOverlay(looks))
+                        : groupLooks != null
+                            ? groupOverlay(groupLooks!)
+                            : livePose == null
+                                ? overlay(pose)
+                                : ValueListenableBuilder<FacePose?>(
+                                    valueListenable: livePose!,
+                                    builder: (_, current, __) =>
+                                        overlay(current))),
                 if (foreground != null) foreground!,
               ],
             ),

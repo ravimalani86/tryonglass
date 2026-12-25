@@ -6,7 +6,9 @@ import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/glasses.dart';
 import '../services/face_tracking.dart';
-import '../services/ar_fit.dart';
+import '../services/group_tracking.dart';
+import '../models/group_tryon.dart';
+import '../widgets/person_selector.dart';
 import '../services/favorites.dart';
 import '../services/photo_service.dart';
 import '../widgets/adjustment_panel.dart';
@@ -32,13 +34,36 @@ class _LiveScreenState extends State<LiveScreen>
   List<CameraDescription> _cameras = [];
   CameraController? _camera;
   CameraLensDirection _lens = CameraLensDirection.front;
-  late GlassesFrame _selected = FrameColors.instance.apply(
+  late final _group = GroupEditor(FrameColors.instance.apply(
       widget.initialFrame ??
           frames.firstWhere((f) => f.category == widget.initialCategory,
-              orElse: () => frames.first));
-  Adjustment _adjustment = const Adjustment();
-  final _pose = ValueNotifier<FacePose?>(null);
-  final _filter = AdaptivePoseTracker();
+              orElse: () => frames.first)));
+  GlassesFrame get _selected => _group.selectedStyle.frame;
+  Adjustment get _adjustment => _group.selectedStyle.adjustment;
+  final _liveLooks = ValueNotifier<List<FaceLook>>(const []);
+  final _filter = MultiFaceTracker();
+  List<GroupFace> _lastFaces = const [];
+
+  bool _disposed = false;
+  void _publish() {
+    if (!_disposed && mounted) _liveLooks.value = _group.looks;
+  }
+
+  void _selectPerson(int? id) {
+    if (_busy) return;
+    setState(() => _group.select(id));
+    _publish();
+  }
+
+  ValueChanged<GlassesFrame> _frameSelection() {
+    final id = _group.selectedId;
+    return (frame) {
+      if (_busy || !mounted) return;
+      setState(() => _group.setFrame(frame, targetId: id, all: id == null));
+      _publish();
+    };
+  }
+
   final _clock = Stopwatch()..start();
   late final Ticker _ticker;
   Duration _lastPaint = Duration.zero;
@@ -64,9 +89,17 @@ class _LiveScreenState extends State<LiveScreen>
           _suspended ||
           now - _lastPaint < const Duration(milliseconds: 32)) return;
       _lastPaint = now;
-      final previous = _pose.value;
       final next = _filter.sample(now);
-      if (!identical(previous, next)) _pose.value = next;
+      if (identical(_lastFaces, next)) return;
+      final membershipChanged = _lastFaces.length != next.length ||
+          _lastFaces
+              .asMap()
+              .entries
+              .any((e) => e.key >= next.length || e.value.id != next[e.key].id);
+      _lastFaces = next;
+      _group.replaceFaces(next);
+      _publish();
+      if (membershipChanged && mounted) setState(() {});
     })
       ..start();
     WidgetsBinding.instance.addPostFrameCallback((_) => _openCamera());
@@ -181,7 +214,7 @@ class _LiveScreenState extends State<LiveScreen>
             DeviceOrientation.portraitUp,
       );
       if (frame == null) return;
-      final found = await _tracking.detect(frame.image, frame.size,
+      final found = await _tracking.detectAll(frame.image, frame.size,
           mirror: frame.mirror, luminance: frame.luminance);
       if (!mounted || generation != _generation || _busy) return;
       final finished = _clock.elapsed;
@@ -206,7 +239,10 @@ class _LiveScreenState extends State<LiveScreen>
     final old = _camera;
     _camera = null;
     _filter.reset();
-    _pose.value = null;
+    _lastFaces = const [];
+    _group.replaceFaces(const []);
+    _publish();
+    _tracking.resetSession();
     _lastDetection = const Duration(seconds: -1);
     _detectionIntervalMs = 75;
     _streamSize = null;
@@ -251,6 +287,9 @@ class _LiveScreenState extends State<LiveScreen>
     final current = _camera;
     if (_busy || _opening || current == null || !current.value.isInitialized)
       return;
+    final snapshot = _group.looks;
+    final snapshotSize = _streamSize;
+    final fallback = _group.defaultStyle;
     setState(() => _busy = true);
     try {
       final mirror =
@@ -258,11 +297,16 @@ class _LiveScreenState extends State<LiveScreen>
       if (current.value.isStreamingImages) await current.stopImageStream();
       final image = await current.takePicture();
       final photo = await PhotoService.prepare(image.path, mirror: mirror);
+      final looks = captureLooks(
+          snapshot, snapshotSize, photo.groupFaces, photo.size, fallback);
       await _closeCamera();
       if (!mounted) return;
       final goHome = await Navigator.of(context).push<bool>(MaterialPageRoute(
         builder: (_) => PreviewScreen(
-            photo: photo, frame: _selected, adjustment: _adjustment),
+            photo: photo,
+            frame: fallback.frame,
+            adjustment: fallback.adjustment,
+            initialLooks: looks),
       ));
       if (goHome == true && mounted) {
         Navigator.pop(context, true);
@@ -282,6 +326,7 @@ class _LiveScreenState extends State<LiveScreen>
 
   Future<void> _choosePhoto() async {
     if (_busy) return;
+    final initialFrame = _selected;
     setState(() => _busy = true);
     try {
       await _closeCamera();
@@ -292,7 +337,8 @@ class _LiveScreenState extends State<LiveScreen>
       );
       if (file != null && mounted) {
         final home = await Navigator.of(context).push<bool>(MaterialPageRoute(
-          builder: (_) => PhotoScreen(path: file.path, initialFrame: _selected),
+          builder: (_) =>
+              PhotoScreen(path: file.path, initialFrame: initialFrame),
         ));
         if (home == true && mounted) {
           Navigator.pop(context, true);
@@ -309,17 +355,22 @@ class _LiveScreenState extends State<LiveScreen>
     }
   }
 
-  Future<void> _adjust() => showAdjustment(
-        context,
-        _adjustment,
-        (next) {
-          if (mounted) setState(() => _adjustment = next);
-        },
-      );
+  Future<void> _adjust() {
+    final id = _group.selectedId;
+    return showAdjustment(context, _adjustment, (next) {
+      if (!mounted) return;
+      setState(() => _group.setAdjustment(next, targetId: id, all: id == null));
+      _publish();
+    });
+  }
 
   Future<void> _colors() async {
+    final id = _group.selectedId;
     final result = await showColorStudio(context, _selected);
-    if (result != null && mounted) setState(() => _selected = result);
+    if (result != null && mounted) {
+      setState(() => _group.setFrame(result, targetId: id, all: id == null));
+      _publish();
+    }
   }
 
   Widget _cameraView() {
@@ -350,15 +401,17 @@ class _LiveScreenState extends State<LiveScreen>
       sourceSize: size,
       previewSize: previewSize,
       pose: null,
-      livePose: _pose,
+      liveLooks: _liveLooks,
+      selectedFaceId: _group.selectedId,
+      showFaceNumbers: true,
       frame: _selected,
       adjustment: _adjustment,
       fit: BoxFit.cover,
       foreground: Stack(children: [
         if (!_busy)
-          ValueListenableBuilder<FacePose?>(
-              valueListenable: _pose,
-              builder: (_, pose, __) => pose != null
+          ValueListenableBuilder<List<FaceLook>>(
+              valueListenable: _liveLooks,
+              builder: (_, looks, __) => looks.isNotEmpty
                   ? const SizedBox.shrink()
                   : const Align(
                       alignment: Alignment.topCenter,
@@ -423,13 +476,17 @@ class _LiveScreenState extends State<LiveScreen>
               child: ColoredBox(
                   color: const Color(0xFFDCE6F2), child: _cameraView()),
             )),
+            PersonSelector(
+                faces: _group.faces,
+                selectedId: _group.selectedId,
+                enabled: !_busy,
+                onSelect: _selectPerson),
             if (!_expanded) ...[
               const SizedBox(height: 10),
               FramePicker(
                   selected: _selected,
                   initialCategory: widget.initialCategory,
-                  onSelect: (frame) => setState(
-                      () => _selected = FrameColors.instance.apply(frame))),
+                  onSelect: _frameSelection()),
               const SizedBox(height: 7),
             ],
             Padding(
@@ -483,10 +540,11 @@ class _LiveScreenState extends State<LiveScreen>
       );
   @override
   void dispose() {
+    _disposed = true;
     WidgetsBinding.instance.removeObserver(this);
     _ticker.dispose();
     unawaited(_closeCamera(notify: false));
-    _pose.dispose();
+    _liveLooks.dispose();
     unawaited(_tracking.close());
     super.dispose();
   }
@@ -501,7 +559,7 @@ class _CameraHint extends StatelessWidget {
             borderRadius: BorderRadius.circular(16)),
         child: const Padding(
           padding: EdgeInsets.symmetric(horizontal: 14, vertical: 9),
-          child: Text('Position your face in the camera',
+          child: Text('Position up to 4 faces in the camera',
               style: TextStyle(color: Colors.white, fontSize: 13)),
         ),
       );

@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
+import '../widgets/person_selector.dart';
 import '../services/photo_service.dart';
 import '../services/favorites.dart';
 import '../widgets/adjustment_panel.dart';
@@ -21,9 +23,10 @@ class PhotoScreen extends StatefulWidget {
 
 class _PhotoScreenState extends State<PhotoScreen> {
   TryOnPhoto? _photo;
-  late GlassesFrame _selected =
-      FrameColors.instance.apply(widget.initialFrame ?? frames[1]);
-  Adjustment _adjustment = const Adjustment();
+  late GroupEditor _group =
+      GroupEditor(FrameColors.instance.apply(widget.initialFrame ?? frames[1]));
+  GlassesFrame get _selected => _group.selectedStyle.frame;
+  Adjustment get _adjustment => _group.selectedStyle.adjustment;
   bool _loading = true, _picking = false;
   String? _error;
   int _generation = 0;
@@ -39,12 +42,15 @@ class _PhotoScreenState extends State<PhotoScreen> {
     setState(() {
       _loading = true;
       _error = null;
-      _adjustment = const Adjustment();
+      _group = GroupEditor(_group.defaultStyle.frame);
     });
     try {
       final photo = await PhotoService.prepare(path);
       if (!mounted || token != _generation) return;
-      setState(() => _photo = photo);
+      setState(() {
+        _photo = photo;
+        _group.replaceFaces(photo.groupFaces);
+      });
     } catch (_) {
       if (mounted && token == _generation)
         setState(() {
@@ -75,7 +81,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
     if (photo == null || _loading) return;
     final home = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => PreviewScreen(
-          photo: photo, frame: _selected, adjustment: _adjustment),
+          photo: photo,
+          frame: _group.defaultStyle.frame,
+          adjustment: _group.defaultStyle.adjustment,
+          initialLooks: _group.looks),
     ));
     if (home == true && mounted) Navigator.pop(context, true);
   }
@@ -84,13 +93,13 @@ class _PhotoScreenState extends State<PhotoScreen> {
         context,
         _adjustment,
         (next) {
-          if (mounted) setState(() => _adjustment = next);
+          if (mounted) setState(() => _group.setAdjustment(next));
         },
       );
 
   Future<void> _colors() async {
     final result = await showColorStudio(context, _selected);
-    if (result != null && mounted) setState(() => _selected = result);
+    if (result != null && mounted) setState(() => _group.setFrame(result));
   }
 
   @override
@@ -128,6 +137,9 @@ class _PhotoScreenState extends State<PhotoScreen> {
                             image: Image.file(photo.file, fit: BoxFit.fill),
                             sourceSize: photo.size,
                             pose: photo.pose,
+                            groupLooks: _group.looks,
+                            showFaceNumbers: true,
+                            selectedFaceId: _group.selectedId,
                             frame: _selected,
                             adjustment: _adjustment,
                             foreground: Stack(children: [
@@ -179,6 +191,10 @@ class _PhotoScreenState extends State<PhotoScreen> {
                         ),
                       ),
                     ),
+                    PersonSelector(
+                        faces: _group.faces,
+                        selectedId: _group.selectedId,
+                        onSelect: (id) => setState(() => _group.select(id))),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(18, 10, 14, 5),
                       child: Row(children: [
@@ -208,8 +224,8 @@ class _PhotoScreenState extends State<PhotoScreen> {
                     ),
                     FramePicker(
                         selected: _selected,
-                        onSelect: (frame) => setState(() =>
-                            _selected = FrameColors.instance.apply(frame))),
+                        onSelect: (frame) =>
+                            setState(() => _group.setFrame(frame))),
                     Padding(
                       padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
                       child: SizedBox(

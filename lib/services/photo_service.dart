@@ -6,6 +6,7 @@ import 'package:google_mlkit_commons/google_mlkit_commons.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
 import '../widgets/glasses_3d.dart';
 import 'face_tracking.dart';
 
@@ -14,7 +15,13 @@ class TryOnPhoto {
   final Size size;
   final FacePose pose;
   final bool faceFound;
-  const TryOnPhoto(this.file, this.size, this.pose, this.faceFound);
+  final List<FacePose> detectedFaces;
+  const TryOnPhoto(this.file, this.size, this.pose, this.faceFound,
+      {this.detectedFaces = const []});
+  List<FacePose> get poses => detectedFaces.isEmpty ? [pose] : detectedFaces;
+  List<GroupFace> get groupFaces => photoFaces(poses);
+  List<FaceLook> uniformLooks(GlassesFrame frame, Adjustment adjustment) =>
+      [for (final f in groupFaces) FaceLook(f, FaceStyle(frame, adjustment))];
 }
 
 // Normalize EXIF orientation before both detection and final compositing.
@@ -77,10 +84,10 @@ class PhotoService {
     final output = normalized.file.path;
     final size = normalized.size;
     final detector = FaceTracking();
-    FacePose? detected;
+    List<FaceObservation> detected = [];
     try {
-      detected = await detector.detect(InputImage.fromFilePath(output), size,
-          luminance: (point) {
+      detected = await detector.detectAll(InputImage.fromFilePath(output), size,
+          stillPhoto: true, luminance: (point) {
         final x = (point.dx * 32 / size.width).floor().clamp(0, 31);
         final y = (point.dy * 32 / size.height).floor().clamp(0, 31);
         return normalized.lighting[y * 32 + x];
@@ -88,28 +95,32 @@ class PhotoService {
     } catch (_) {
       // Allow manual placement even if ML Kit cannot process this photo.
     } finally {
-      await detector.close();
+      try {
+        await detector.close();
+      } catch (_) {}
     }
+    final primary = detected.isEmpty ? null : detected.first.pose;
+    final group = detected.map((f) => f.pose).toList()
+      ..sort((a, b) => a.center.dx.compareTo(b.center.dx));
     return TryOnPhoto(
       File(output),
       size,
-      detected ??
+      primary ??
           FacePose(
             Offset(size.width / 2, size.height * .43),
             size.width * .65,
             0,
           ),
-      detected != null,
+      detected.isNotEmpty,
+      detectedFaces: List.unmodifiable(group),
     );
   }
 
   /// Render the original photo and glasses into a high-resolution PNG.
   /// Never capture UI controls, ads or selection borders in the output.
   static Future<File> render(
-    TryOnPhoto photo,
-    GlassesFrame frame,
-    Adjustment adjustment,
-  ) async {
+      TryOnPhoto photo, GlassesFrame frame, Adjustment adjustment,
+      {List<FaceLook>? looks, Directory? outputDirectory}) async {
     final sourceCodec =
         await ui.instantiateImageCodec(await photo.file.readAsBytes());
     ui.Image? source, result;
@@ -120,15 +131,14 @@ class PhotoService {
       final canvas = Canvas(recorder);
       final paint = Paint()..filterQuality = FilterQuality.high;
       canvas.drawImage(source, Offset.zero, paint);
-      final pose = photo.pose.adjusted(adjustment);
-      drawGlasses3D(canvas, pose, frame);
+      drawGroupGlasses(canvas, looks ?? photo.uniformLooks(frame, adjustment));
       picture = recorder.endRecording();
       result = await picture.toImage(source.width, source.height);
       final bytes = await result.toByteData(format: ui.ImageByteFormat.png);
       if (bytes == null) throw StateError('Unable to export photo');
-      final temp = await getTemporaryDirectory();
+      final temp = outputDirectory ?? await getTemporaryDirectory();
       final output = File(
-          '${temp.path}/TryOnGlass_${DateTime.now().millisecondsSinceEpoch}.png');
+          '${temp.path}/TryOnGlass_${DateTime.now().microsecondsSinceEpoch}.png');
       return await output.writeAsBytes(
         bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
         flush: true,
@@ -167,7 +177,7 @@ class PhotoService {
         canvas.translate(x, 0);
         canvas.scale(w / source.width, h / source.height);
         canvas.drawImage(source, Offset.zero, paint);
-        drawGlasses3D(canvas, photo.pose.adjusted(adjustment), frame);
+        drawGroupGlasses(canvas, photo.uniformLooks(frame, adjustment));
         canvas.restore();
         final label = TextPainter(
             text: TextSpan(

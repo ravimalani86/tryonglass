@@ -90,9 +90,10 @@ class _FramePickerState extends State<FramePicker> {
                       tooltip: 'Browse all designs',
                       icon: const Icon(Icons.search, color: blue),
                       onPressed: () async {
+                        final onSelect = widget.onSelect;
                         final result = await showFrameCatalog(context,
                             selected: widget.selected);
-                        if (result != null && mounted) widget.onSelect(result);
+                        if (result != null && mounted) onSelect(result);
                       }),
                 ]),
               ),

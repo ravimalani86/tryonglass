@@ -127,6 +127,9 @@ class _ComparisonScreenState extends State<ComparisonScreen> {
                               image: Image.file(photo.file, fit: BoxFit.fill),
                               sourceSize: photo.size,
                               pose: photo.pose,
+                              groupLooks: photo.poses.length > 1
+                                  ? photo.uniformLooks(frame, _adjustment)
+                                  : null,
                               frame: frame,
                               adjustment: _adjustment)))),
               Padding(

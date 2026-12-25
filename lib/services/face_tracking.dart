@@ -3,6 +3,7 @@ import 'package:camera/camera.dart';
 import 'package:flutter/services.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
 import 'ar_fit.dart';
 
 class TrackingFrame {
@@ -17,12 +18,32 @@ class FaceTracking {
   final FaceDetector _detector = FaceDetector(
     options: FaceDetectorOptions(
       enableLandmarks: true,
-      enableContours: true,
-      minFaceSize: .12,
+      enableTracking: true,
+      // ML Kit contour mode returns only the most prominent face. The primary
+      // detector must leave contours disabled to detect all four people.
+      minFaceSize: .08,
       // Accurate mode guarantees yaw (Euler Y) for 3D face alignment.
       performanceMode: FaceDetectorMode.accurate,
     ),
   );
+
+  FaceDetector? _contourDetector;
+  Face? _cachedContour;
+  Face? _cachedPrimary;
+  int _singleFrames = 0, _session = 0;
+
+  void resetSession() {
+    _session++;
+    _cachedContour = _cachedPrimary = null;
+    _singleFrames = 0;
+  }
+
+  static double _overlap(Rect a, Rect b) {
+    final intersection = a.intersect(b);
+    if (intersection.isEmpty) return 0;
+    final area = intersection.width * intersection.height;
+    return area / (a.width * a.height + b.width * b.height - area);
+  }
 
   static const orientations = {
     DeviceOrientation.portraitUp: 0,
@@ -131,19 +152,97 @@ class FaceTracking {
     return output;
   }
 
+  /// Detect up to four valid faces in one primary ML Kit pass. Refine
+  /// one-person sessions periodically with actual contours; group faces use
+  /// conservative per-face silhouettes so no contour is copied between people.
+  Future<List<FaceObservation>> detectAll(InputImage input, Size size,
+      {bool mirror = false,
+      double Function(Offset)? luminance,
+      SceneLight light = const SceneLight(),
+      bool stillPhoto = false}) async {
+    final session = _session;
+    final detected = await _detector.processImage(input);
+    if (session != _session) return [];
+    final faces = detected
+        .where((f) => f.boundingBox.width >= 28 && f.boundingBox.height >= 28)
+        .toList()
+      ..sort((a, b) => (b.boundingBox.width * b.boundingBox.height)
+          .compareTo(a.boundingBox.width * a.boundingBox.height));
+    final selected = faces.take(maxTryOnFaces).toList();
+    if (selected.isEmpty) {
+      resetSession();
+      return [];
+    }
+
+    Face? contour, contourPrimary;
+    if (selected.length == 1 || stillPhoto) {
+      final primary = selected.first;
+      final old = _cachedPrimary;
+      final canReuse = !stillPhoto &&
+          old != null &&
+          _cachedContour != null &&
+          (old.trackingId == null || old.trackingId == primary.trackingId) &&
+          _overlap(old.boundingBox, primary.boundingBox) > .55 &&
+          ((old.headEulerAngleY ?? 0) - (primary.headEulerAngleY ?? 0)).abs() <
+              10 &&
+          ((old.headEulerAngleZ ?? 0) - (primary.headEulerAngleZ ?? 0)).abs() <
+              9;
+      if (!canReuse || _singleFrames++ % 4 == 0 || stillPhoto) {
+        try {
+          _contourDetector ??= FaceDetector(
+              options: FaceDetectorOptions(
+                  enableLandmarks: true,
+                  enableContours: true,
+                  minFaceSize: .08,
+                  performanceMode: FaceDetectorMode.accurate));
+          final refined = await _contourDetector!.processImage(input);
+          if (session != _session) return [];
+          for (final candidate in refined) {
+            if (_overlap(candidate.boundingBox, primary.boundingBox) > .55) {
+              contour = candidate;
+              contourPrimary = primary;
+              break;
+            }
+          }
+        } catch (_) {/* Keep multi-landmark fitting available. */}
+        if (session != _session) return [];
+        _cachedContour = contour;
+        _cachedPrimary = contourPrimary;
+      } else {
+        contour = _cachedContour;
+        contourPrimary = old;
+      }
+    } else {
+      resetSession();
+    }
+    final output = <FaceObservation>[];
+    for (final (i, face) in selected.indexed) {
+      final fitted = _fitObservation(face, size,
+          mirror: mirror,
+          luminance: luminance,
+          light: light,
+          contourFace: i == 0 ? contour : null,
+          contourPrimary: i == 0 ? contourPrimary : null);
+      if (fitted != null) output.add(fitted);
+    }
+    return output;
+  }
+
   Future<FacePose?> detect(InputImage input, Size size,
       {bool mirror = false,
       double Function(Offset)? luminance,
       SceneLight light = const SceneLight()}) async {
-    final faces = await _detector.processImage(input);
-    if (faces.isEmpty) return null;
-    // Contours are available for the most prominent face. Never combine
-    // landmarks and silhouettes belonging to different people.
-    final face = faces.reduce((a, b) =>
-        a.boundingBox.width * a.boundingBox.height >=
-                b.boundingBox.width * b.boundingBox.height
-            ? a
-            : b);
+    final faces = await detectAll(input, size,
+        mirror: mirror, luminance: luminance, light: light, stillPhoto: true);
+    return faces.isEmpty ? null : faces.first.pose;
+  }
+
+  FaceObservation? _fitObservation(Face face, Size size,
+      {required bool mirror,
+      double Function(Offset)? luminance,
+      required SceneLight light,
+      Face? contourFace,
+      Face? contourPrimary}) {
     Offset transform(Offset p) => mirror ? Offset(size.width - p.dx, p.dy) : p;
     Offset? landmark(FaceLandmarkType type) {
       final p = face.landmarks[type]?.position;
@@ -152,10 +251,18 @@ class FaceTracking {
           : transform(Offset(p.x.toDouble(), p.y.toDouble()));
     }
 
-    List<Offset> outline(FaceContourType type) =>
-        (face.contours[type]?.points ?? [])
-            .map((p) => transform(Offset(p.x.toDouble(), p.y.toDouble())))
-            .toList();
+    List<Offset> outline(FaceContourType type) {
+      final points = contourFace?.contours[type]?.points ?? [];
+      final old = contourPrimary?.boundingBox;
+      final current = face.boundingBox;
+      if (old == null || old.isEmpty) return [];
+      return points
+          .map((p) => transform(Offset(
+              current.left + (p.x - old.left) * current.width / old.width,
+              current.top + (p.y - old.top) * current.height / old.height)))
+          .toList();
+    }
+
     Offset? eye(FaceLandmarkType type, FaceContourType contourType) {
       final points = outline(contourType);
       if (points.length >= 8) {
@@ -179,7 +286,18 @@ class FaceTracking {
     final bridge = outline(FaceContourType.noseBridge);
     final nose =
         bridge.isNotEmpty ? bridge.first : landmark(FaceLandmarkType.noseBase);
-    return fitFace(
+    // Conservative estimated skin silhouette when actual contour mode is
+    // unavailable for this person. No depth sensor or identity model.
+    final actualOutline = outline(FaceContourType.face);
+    final contour = actualOutline.length >= 12
+        ? actualOutline
+        : [
+            for (var i = 0; i < 32; i++)
+              bounds.center +
+                  Offset(bounds.width * .44 * math.cos(i * math.pi / 16),
+                      bounds.height * .48 * math.sin(i * math.pi / 16))
+          ];
+    final fitted = fitFace(
         bounds: bounds,
         yaw: yaw,
         pitch: pitch,
@@ -187,10 +305,20 @@ class FaceTracking {
         eyeA: eye(FaceLandmarkType.leftEye, FaceContourType.leftEye),
         eyeB: eye(FaceLandmarkType.rightEye, FaceContourType.rightEye),
         nose: nose,
-        contour: outline(FaceContourType.face),
+        contour: contour,
         light:
             luminance == null ? light : estimateSceneLight(bounds, luminance));
+    return fitted == null
+        ? null
+        : FaceObservation(fitted, bounds, trackingId: face.trackingId);
   }
 
-  Future<void> close() => _detector.close();
+  Future<void> close() async {
+    resetSession();
+    try {
+      await _detector.close();
+    } finally {
+      await _contourDetector?.close();
+    }
+  }
 }

@@ -93,10 +93,11 @@ class _CatalogState extends State<_Catalog> {
                                       mainAxisSpacing: 10,
                                       childAspectRatio: 1.55),
                               itemBuilder: (context, i) {
-                                final frame =
-                                    FrameColors.instance.apply(items[i]);
                                 final selected =
-                                    frame.id == widget.selected?.id;
+                                    items[i].id == widget.selected?.id;
+                                final frame = selected
+                                    ? widget.selected!
+                                    : FrameColors.instance.apply(items[i]);
                                 return DecoratedBox(
                                     decoration: whiteCard(radius: 13).copyWith(
                                         border: Border.all(

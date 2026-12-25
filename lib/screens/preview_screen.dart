@@ -3,12 +3,14 @@ import 'package:flutter/material.dart';
 import 'package:gal/gal.dart';
 import 'package:share_plus/share_plus.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
+import '../widgets/person_selector.dart';
+import '../widgets/frame_catalog_sheet.dart';
 import '../services/look_store.dart';
 import 'comparison_screen.dart';
 import '../services/photo_service.dart';
 import '../widgets/adjustment_panel.dart';
 import '../widgets/color_studio.dart';
-import '../services/frame_colors.dart';
 import '../widgets/theme.dart';
 import '../widgets/tryon_view.dart';
 
@@ -16,25 +18,30 @@ class PreviewScreen extends StatefulWidget {
   final TryOnPhoto photo;
   final GlassesFrame frame;
   final Adjustment adjustment;
+  final List<FaceLook>? initialLooks;
   const PreviewScreen(
       {super.key,
       required this.photo,
       required this.frame,
-      required this.adjustment});
+      required this.adjustment,
+      this.initialLooks});
   @override
   State<PreviewScreen> createState() => _PreviewScreenState();
 }
 
 class _PreviewScreenState extends State<PreviewScreen> {
-  late GlassesFrame _frame = FrameColors.instance.apply(widget.frame);
-  late Adjustment _adjustment = widget.adjustment;
+  late final GroupEditor _group = GroupEditor(widget.frame, widget.adjustment)
+    ..replaceFaces(widget.photo.groupFaces)
+    ..seedStyles(widget.initialLooks ?? const []);
+  GlassesFrame get _frame => _group.selectedStyle.frame;
+  Adjustment get _adjustment => _group.selectedStyle.adjustment;
   File? _export;
   bool _busy = false, _savedLook = false;
 
   void _update(Adjustment adjustment) {
     if (!mounted) return;
     setState(() {
-      _adjustment = adjustment;
+      _group.setAdjustment(adjustment);
       _export = null;
       _savedLook = false;
     });
@@ -47,7 +54,17 @@ class _PreviewScreenState extends State<PreviewScreen> {
     final next = await showColorStudio(context, _frame);
     if (next != null && mounted)
       setState(() {
-        _frame = next;
+        _group.setFrame(next);
+        _export = null;
+        _savedLook = false;
+      });
+  }
+
+  Future<void> _changeFrame() async {
+    final next = await showFrameCatalog(context, selected: _frame);
+    if (next != null && mounted)
+      setState(() {
+        _group.setFrame(next);
         _export = null;
         _savedLook = false;
       });
@@ -55,7 +72,8 @@ class _PreviewScreenState extends State<PreviewScreen> {
 
   Future<File> _render() async {
     if (_export != null && await _export!.exists()) return _export!;
-    final file = await PhotoService.render(widget.photo, _frame, _adjustment);
+    final file = await PhotoService.render(widget.photo, _frame, _adjustment,
+        looks: _group.looks);
     _export = file;
     return file;
   }
@@ -88,7 +106,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
     setState(() => _busy = true);
     try {
       final file = await _render();
-      await LookStore.instance.save(file, title: _frame.name, kind: 'Try-on');
+      await LookStore.instance.save(file,
+          title: _group.faces.length > 1
+              ? '${_group.faces.length} people'
+              : _frame.name,
+          kind: _group.faces.length > 1 ? 'Group try-on' : 'Try-on');
       if (mounted) {
         setState(() => _savedLook = true);
         message(context, 'Saved to My Looks.');
@@ -120,6 +142,11 @@ class _PreviewScreenState extends State<PreviewScreen> {
         appBar: AppBar(
           title: const Text('Preview'),
           actions: [
+            if (_group.faces.length > 1)
+              IconButton(
+                  tooltip: 'Change glasses',
+                  icon: const Icon(Icons.swap_horiz),
+                  onPressed: _busy ? null : _changeFrame),
             IconButton(
                 tooltip: 'Customize colors',
                 icon: const Icon(Icons.palette_outlined),
@@ -144,12 +171,20 @@ class _PreviewScreenState extends State<PreviewScreen> {
                     image: Image.file(widget.photo.file, fit: BoxFit.fill),
                     sourceSize: widget.photo.size,
                     pose: widget.photo.pose,
+                    groupLooks: _group.looks,
+                    showFaceNumbers: true,
+                    selectedFaceId: _group.selectedId,
                     frame: _frame,
                     adjustment: _adjustment,
                   ),
                 ),
               ),
             ),
+            PersonSelector(
+                faces: _group.faces,
+                selectedId: _group.selectedId,
+                enabled: !_busy,
+                onSelect: (id) => setState(() => _group.select(id))),
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16),
               child: Row(children: [

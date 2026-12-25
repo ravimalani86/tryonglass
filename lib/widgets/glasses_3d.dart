@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../models/glasses.dart';
+import '../models/group_tryon.dart';
 
 /// Local, metric-free 3D eyewear. Coordinates are normalized by frame width:
 /// +x right, +y down, +z towards the viewer. No network or ARCore dependency.
@@ -776,4 +777,85 @@ class Glasses3DPainter extends CustomPainter {
       oldDelegate.frame != frame ||
       oldDelegate.source != source ||
       oldDelegate.destination != destination;
+}
+
+/// Draw every person's independent style, far to near. No selection badges
+/// or UI controls are included in saved images.
+void drawGroupGlasses(Canvas canvas, List<FaceLook> looks) {
+  final sorted = looks.take(maxTryOnFaces).toList()
+    ..sort((a, b) => a.face.pose.width.compareTo(b.face.pose.width));
+  for (final look in sorted) {
+    drawGlasses3D(canvas, look.pose, look.style.frame);
+  }
+}
+
+class GroupGlassesPainter extends CustomPainter {
+  final List<FaceLook> looks;
+  final Rect source, destination;
+  final bool showNumbers;
+  final int? selectedId;
+  const GroupGlassesPainter(this.looks, this.source, this.destination,
+      {this.showNumbers = false, this.selectedId});
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (source.isEmpty || destination.isEmpty) return;
+    canvas.save();
+    canvas.clipRect(Offset.zero & size);
+    final sx = destination.width / source.width;
+    final sy = destination.height / source.height;
+    canvas.translate(destination.left, destination.top);
+    canvas.scale(sx, sy);
+    canvas.translate(-source.left, -source.top);
+    drawGroupGlasses(canvas, looks);
+    canvas.restore();
+    if (!showNumbers || looks.length < 2) return;
+    for (final look in looks) {
+      // Place small numeric markers above the forehead; keep visible face
+      // markers inside the preview when the person is close to an edge.
+      final pose = look.face.pose;
+      final x = destination.left + (pose.center.dx - source.left) * sx;
+      final y = destination.top + (pose.center.dy - source.top) * sy;
+      if (x < destination.left ||
+          x > destination.right ||
+          y < destination.top ||
+          y > destination.bottom) continue;
+      final center = Offset(
+          x.clamp(14.0, math.max(14.0, size.width - 14)),
+          (y - pose.width * sy * .27)
+              .clamp(14.0, math.max(14.0, size.height - 14)));
+      canvas.drawCircle(
+          center,
+          12,
+          Paint()
+            ..color = selectedId == look.face.id
+                ? const Color(0xff1766eb)
+                : const Color(0xd900142d));
+      canvas.drawCircle(
+          center,
+          12,
+          Paint()
+            ..color = Colors.white
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.5);
+      final text = TextPainter(
+          text: TextSpan(
+              text: '${look.face.number}',
+              style: const TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12)),
+          textDirection: TextDirection.ltr)
+        ..layout();
+      text.paint(canvas, center - Offset(text.width / 2, text.height / 2));
+      text.dispose();
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant GroupGlassesPainter oldDelegate) =>
+      oldDelegate.looks != looks ||
+      oldDelegate.source != source ||
+      oldDelegate.destination != destination ||
+      oldDelegate.showNumbers != showNumbers ||
+      oldDelegate.selectedId != selectedId;
 }
