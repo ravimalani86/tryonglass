@@ -70,6 +70,16 @@ enum LensTint {
 }
 
 /// Coordinates are in the upright source image, before its display fit.
+/// Exposure and left/right light balance measured from the image, not a
+/// physical light probe. Neutral is used for catalog previews.
+class SceneLight {
+  final double brightness, direction;
+  const SceneLight({this.brightness = .55, this.direction = 0});
+  SceneLight lerp(SceneLight next, double t) => SceneLight(
+      brightness: brightness + (next.brightness - brightness) * t,
+      direction: direction + (next.direction - direction) * t);
+}
+
 class FacePose {
   final Offset center;
   final double width;
@@ -77,8 +87,15 @@ class FacePose {
 
   /// Yaw and pitch in radians, in the displayed (possibly mirrored) image.
   final double yaw, pitch;
+
+  /// Actual face silhouette in source pixels, not the glasses coordinate space.
+  final List<Offset> contour;
+  final SceneLight light;
   const FacePose(this.center, this.width, this.rotation,
-      {this.yaw = 0, this.pitch = 0});
+      {this.yaw = 0,
+      this.pitch = 0,
+      this.contour = const [],
+      this.light = const SceneLight()});
 
   static FacePose fromEyes(Offset a, Offset b,
       {double yaw = 0, double pitch = 0}) {
@@ -94,13 +111,24 @@ class FacePose {
     );
   }
 
+  static double angleDelta(double from, double to) =>
+      math.atan2(math.sin(to - from), math.cos(to - from));
+
   FacePose smoothTo(FacePose next, [double t = .38]) {
+    final blendedContour = contour.isNotEmpty &&
+            contour.length == next.contour.length
+        ? List<Offset>.generate(
+            contour.length, (i) => Offset.lerp(contour[i], next.contour[i], t)!,
+            growable: false)
+        : next.contour;
     return FacePose(
       Offset.lerp(center, next.center, t)!,
       width + (next.width - width) * t,
-      rotation + (next.rotation - rotation) * t,
+      rotation + angleDelta(rotation, next.rotation) * t,
       yaw: yaw + (next.yaw - yaw) * t,
       pitch: pitch + (next.pitch - pitch) * t,
+      contour: blendedContour,
+      light: light.lerp(next.light, t),
     );
   }
 
@@ -110,6 +138,8 @@ class FacePose {
         rotation + a.rotation * math.pi / 180,
         yaw: yaw,
         pitch: pitch,
+        contour: contour,
+        light: light,
       );
 }
 

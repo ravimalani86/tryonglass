@@ -2,9 +2,11 @@ import 'dart:async';
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:image_picker/image_picker.dart';
 import '../models/glasses.dart';
 import '../services/face_tracking.dart';
+import '../services/ar_fit.dart';
 import '../services/favorites.dart';
 import '../services/photo_service.dart';
 import '../widgets/adjustment_panel.dart';
@@ -24,7 +26,8 @@ class LiveScreen extends StatefulWidget {
   State<LiveScreen> createState() => _LiveScreenState();
 }
 
-class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
+class _LiveScreenState extends State<LiveScreen>
+    with WidgetsBindingObserver, SingleTickerProviderStateMixin {
   final _tracking = FaceTracking();
   List<CameraDescription> _cameras = [];
   CameraController? _camera;
@@ -34,21 +37,38 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
           frames.firstWhere((f) => f.category == widget.initialCategory,
               orElse: () => frames.first));
   Adjustment _adjustment = const Adjustment();
-  FacePose? _pose;
+  final _pose = ValueNotifier<FacePose?>(null);
+  final _filter = AdaptivePoseTracker();
+  final _clock = Stopwatch()..start();
+  late final Ticker _ticker;
+  Duration _lastPaint = Duration.zero;
+  Duration _lastDetection = const Duration(seconds: -1);
+  int _detectionIntervalMs = 75;
   Size? _streamSize;
   bool _opening = false,
       _busy = false,
       _detecting = false,
       _expanded = false,
       _suspended = false;
-  int _generation = 0, _missing = 0;
-  DateTime _lastDetection = DateTime.fromMillisecondsSinceEpoch(0);
+  int _generation = 0;
   String? _error;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _ticker = createTicker((_) {
+      final now = _clock.elapsed;
+      if (_camera == null ||
+          _busy ||
+          _suspended ||
+          now - _lastPaint < const Duration(milliseconds: 32)) return;
+      _lastPaint = now;
+      final previous = _pose.value;
+      final next = _filter.sample(now);
+      if (!identical(previous, next)) _pose.value = next;
+    })
+      ..start();
     WidgetsBinding.instance.addPostFrameCallback((_) => _openCamera());
   }
 
@@ -68,37 +88,51 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
         orElse: () => _cameras.first,
       );
       _lens = description.lensDirection;
-      // Camera2 is selected by the direct camera_android dependency.
-      // YUV420 is the fallback on devices that reject NV21.
-      for (final format in [ImageFormatGroup.nv21, ImageFormatGroup.yuv420]) {
-        next = CameraController(
-          description,
-          ResolutionPreset.medium,
-          enableAudio: false,
-          imageFormatGroup: format,
-        );
-        try {
-          await next.initialize();
-          await next.lockCaptureOrientation(DeviceOrientation.portraitUp);
-          break;
-        } catch (e) {
-          await next.dispose();
-          next = null;
-          if (e is CameraException && e.code.startsWith('CameraAccess'))
-            rethrow;
-          if (format == ImageFormatGroup.yuv420) rethrow;
+      // Prefer HD 720p preview and tracking. Retry lower resolution or
+      // YUV420 if a device cannot initialize or stream the preferred format.
+      Object? lastError;
+      for (final preset in [ResolutionPreset.high, ResolutionPreset.medium]) {
+        for (final format in [ImageFormatGroup.nv21, ImageFormatGroup.yuv420]) {
+          if (!mounted || generation != _generation || _suspended) return;
+          next = CameraController(description, preset,
+              enableAudio: false, imageFormatGroup: format);
+          try {
+            await next.initialize();
+            await next.lockCaptureOrientation(DeviceOrientation.portraitUp);
+            if (!mounted || generation != _generation || _suspended) {
+              await next.dispose();
+              return;
+            }
+            try {
+              await next.setFocusMode(FocusMode.auto);
+            } catch (_) {}
+            try {
+              await next.setExposureMode(ExposureMode.auto);
+            } catch (_) {}
+            final current = next;
+            await current.startImageStream(
+                (frame) => _onFrame(frame, current, generation));
+            if (!mounted || generation != _generation || _suspended) {
+              await current.dispose();
+              return;
+            }
+            _camera = current;
+            next = null;
+            break;
+          } catch (e) {
+            lastError = e;
+            try {
+              await next?.dispose();
+            } catch (_) {}
+            next = null;
+            if (e is CameraException && e.code.startsWith('CameraAccess'))
+              rethrow;
+          }
         }
+        if (_camera != null) break;
       }
-      if (next == null) throw StateError('Camera initialization failed.');
-      if (!mounted || generation != _generation || _suspended) {
-        await next.dispose();
-        return;
-      }
-      final current = next;
-      _camera = current;
-      next = null;
-      await current
-          .startImageStream((frame) => _onFrame(frame, current, generation));
+      if (_camera == null)
+        throw lastError ?? StateError('Camera initialization failed.');
       if (mounted && generation == _generation) setState(() {});
     } catch (e) {
       await next?.dispose();
@@ -135,8 +169,8 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
         _busy ||
         _suspended ||
         generation != _generation) return;
-    final now = DateTime.now();
-    if (now.difference(_lastDetection).inMilliseconds < 90) return;
+    final now = _clock.elapsed;
+    if ((now - _lastDetection).inMilliseconds < _detectionIntervalMs) return;
     _lastDetection = now;
     _detecting = true;
     try {
@@ -147,18 +181,19 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
             DeviceOrientation.portraitUp,
       );
       if (frame == null) return;
-      final found =
-          await _tracking.detect(frame.image, frame.size, mirror: frame.mirror);
+      final found = await _tracking.detect(frame.image, frame.size,
+          mirror: frame.mirror, luminance: frame.luminance);
       if (!mounted || generation != _generation || _busy) return;
-      setState(() {
-        _streamSize = frame.size;
-        if (found == null) {
-          if (++_missing >= 3) _pose = null;
-        } else {
-          _missing = 0;
-          _pose = _pose?.smoothTo(found) ?? found;
-        }
-      });
+      final finished = _clock.elapsed;
+      // Drop frames while detection is busy; reduce detector duty cycle
+      // automatically on slower phones.
+      _detectionIntervalMs =
+          ((finished - now).inMilliseconds * 1.25).round().clamp(70, 180);
+      if (_streamSize != frame.size) {
+        _filter.reset();
+        setState(() => _streamSize = frame.size);
+      }
+      _filter.observe(found, finished);
     } catch (e) {
       debugPrint('Face tracking: $e');
     } finally {
@@ -170,7 +205,10 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
     _generation++;
     final old = _camera;
     _camera = null;
-    _pose = null;
+    _filter.reset();
+    _pose.value = null;
+    _lastDetection = const Duration(seconds: -1);
+    _detectionIntervalMs = 75;
     _streamSize = null;
     if (notify && mounted) setState(() {});
     if (old != null) {
@@ -305,22 +343,28 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
       return const Center(child: CircularProgressIndicator());
     }
     final raw = controller.value.previewSize!;
-    final size = _streamSize ?? Size(raw.height, raw.width);
+    final previewSize = Size(raw.height, raw.width);
+    final size = _streamSize ?? previewSize;
     return TryOnView(
-      image: CameraPreview(controller),
+      image: RepaintBoundary(child: CameraPreview(controller)),
       sourceSize: size,
-      pose: _pose,
+      previewSize: previewSize,
+      pose: null,
+      livePose: _pose,
       frame: _selected,
       adjustment: _adjustment,
       fit: BoxFit.cover,
       foreground: Stack(children: [
-        if (_pose == null && !_busy)
-          const Align(
-              alignment: Alignment.topCenter,
-              child: Padding(
-                padding: EdgeInsets.only(top: 13),
-                child: _CameraHint(),
-              )),
+        if (!_busy)
+          ValueListenableBuilder<FacePose?>(
+              valueListenable: _pose,
+              builder: (_, pose, __) => pose != null
+                  ? const SizedBox.shrink()
+                  : const Align(
+                      alignment: Alignment.topCenter,
+                      child: Padding(
+                          padding: EdgeInsets.only(top: 13),
+                          child: _CameraHint()))),
         Positioned(
           right: 11,
           bottom: 14,
@@ -440,7 +484,9 @@ class _LiveScreenState extends State<LiveScreen> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _ticker.dispose();
     unawaited(_closeCamera(notify: false));
+    _pose.dispose();
     unawaited(_tracking.close());
     super.dispose();
   }

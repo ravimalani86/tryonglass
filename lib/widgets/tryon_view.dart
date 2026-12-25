@@ -1,13 +1,17 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import '../models/glasses.dart';
 import 'glasses_3d.dart';
 
-/// The camera and photo use the same fit geometry as their glasses overlay.
-/// This avoids placing the frames using unscaled preview coordinates.
+/// Display both the native preview and overlay with the same center-crop
+/// mapping. When stream and preview aspect ratios differ, map the detector
+/// coordinates to the preview's aspect ratio before applying the screen fit.
 class TryOnView extends StatelessWidget {
   final Widget image;
   final Size sourceSize;
+  final Size? previewSize;
   final FacePose? pose;
+  final ValueListenable<FacePose?>? livePose;
   final GlassesFrame frame;
   final Adjustment adjustment;
   final BoxFit fit;
@@ -16,7 +20,9 @@ class TryOnView extends StatelessWidget {
     super.key,
     required this.image,
     required this.sourceSize,
+    this.previewSize,
     required this.pose,
+    this.livePose,
     required this.frame,
     required this.adjustment,
     this.fit = BoxFit.contain,
@@ -27,12 +33,29 @@ class TryOnView extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
         builder: (context, constraints) {
           final view = constraints.biggest;
-          final fitted = applyBoxFit(fit, sourceSize, view);
-          final src = Alignment.center
-              .inscribe(fitted.source, Offset.zero & sourceSize);
+          final preview = previewSize ?? sourceSize;
+          final fitted = applyBoxFit(fit, preview, view);
           final dest =
               Alignment.center.inscribe(fitted.destination, Offset.zero & view);
-          final adjusted = pose?.adjusted(adjustment);
+          final previewCrop =
+              Alignment.center.inscribe(fitted.source, Offset.zero & preview);
+          final detectorCrop = Alignment.center.inscribe(
+              applyBoxFit(BoxFit.cover, sourceSize, preview).source,
+              Offset.zero & sourceSize);
+          final src = Rect.fromLTWH(
+            detectorCrop.left +
+                previewCrop.left / preview.width * detectorCrop.width,
+            detectorCrop.top +
+                previewCrop.top / preview.height * detectorCrop.height,
+            previewCrop.width / preview.width * detectorCrop.width,
+            previewCrop.height / preview.height * detectorCrop.height,
+          );
+          Widget overlay(FacePose? current) => current == null
+              ? const SizedBox.expand()
+              : IgnorePointer(
+                  child: CustomPaint(
+                      painter: Glasses3DPainter(
+                          current.adjusted(adjustment), frame, src, dest)));
           return ClipRect(
             child: Stack(
               fit: StackFit.expand,
@@ -42,17 +65,17 @@ class TryOnView extends StatelessWidget {
                   child: FittedBox(
                     fit: fit,
                     child: SizedBox(
-                        width: sourceSize.width,
-                        height: sourceSize.height,
+                        width: preview.width,
+                        height: preview.height,
                         child: image),
                   ),
                 ),
-                if (adjusted != null)
-                  IgnorePointer(
-                    child: CustomPaint(
-                      painter: Glasses3DPainter(adjusted, frame, src, dest),
-                    ),
-                  ),
+                RepaintBoundary(
+                    child: livePose == null
+                        ? overlay(pose)
+                        : ValueListenableBuilder<FacePose?>(
+                            valueListenable: livePose!,
+                            builder: (_, current, __) => overlay(current))),
                 if (foreground != null) foreground!,
               ],
             ),

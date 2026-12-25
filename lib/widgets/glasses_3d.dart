@@ -16,19 +16,25 @@ class ProjectedPoint {
 }
 
 /// Rotate around the eye midpoint in head space then perspective-project.
-ProjectedPoint projectGlassesPoint(MeshPoint p, FacePose pose) {
-  final cy = math.cos(pose.yaw), sy = math.sin(pose.yaw);
-  final cp = math.cos(pose.pitch), sp = math.sin(pose.pitch);
-  final cr = math.cos(pose.rotation), sr = math.sin(pose.rotation);
-  final y1 = p.y * cp - p.z * sp, z1 = p.y * sp + p.z * cp;
-  final x2 = p.x * cy + z1 * sy, z2 = -p.x * sy + z1 * cy;
-  final x3 = x2 * cr - y1 * sr, y3 = x2 * sr + y1 * cr;
-  // Virtual focal distance relative to frame width. Keep the near plane safe.
-  final perspective = 3.2 / math.max(.8, 3.2 - z2);
-  return ProjectedPoint(
-    pose.center + Offset(x3, y3) * (pose.width * perspective),
-    z2,
-  );
+ProjectedPoint projectGlassesPoint(MeshPoint p, FacePose pose) =>
+    _Projection(pose).project(p);
+
+/// Compute trigonometry once per paint, and reuse shared mesh vertices.
+class _Projection {
+  final FacePose pose;
+  late final double cy = math.cos(pose.yaw), sy = math.sin(pose.yaw);
+  late final double cp = math.cos(pose.pitch), sp = math.sin(pose.pitch);
+  late final double cr = math.cos(pose.rotation), sr = math.sin(pose.rotation);
+  final _cache = <MeshPoint, ProjectedPoint>{};
+  _Projection(this.pose);
+  ProjectedPoint project(MeshPoint p) => _cache.putIfAbsent(p, () {
+        final y1 = p.y * cp - p.z * sp, z1 = p.y * sp + p.z * cp;
+        final x2 = p.x * cy + z1 * sy, z2 = -p.x * sy + z1 * cy;
+        final x3 = x2 * cr - y1 * sr, y3 = x2 * sr + y1 * cr;
+        final perspective = 3.2 / math.max(.8, 3.2 - z2);
+        return ProjectedPoint(
+            pose.center + Offset(x3, y3) * (pose.width * perspective), z2);
+      });
 }
 
 class _Surface {
@@ -615,43 +621,135 @@ class _ProjectedSurface {
             points.fold<double>(0, (sum, p) => sum + p.depth) / points.length;
 }
 
+/// Use the detected silhouette for temple occlusion. Front rims/lenses
+/// are intentionally not clipped: they sit in front of the actual face.
+Path? faceSilhouette(FacePose pose) {
+  if (pose.contour.length < 12 || pose.contour.any((p) => !p.isFinite))
+    return null;
+  final path = Path()..addPolygon(pose.contour, true);
+  final b = path.getBounds();
+  if (b.width < pose.width * .20 || b.height < pose.width * .25) return null;
+  return path;
+}
+
+Color _lit(Color base, SceneLight light, double side, double depth) {
+  final gain = (.68 +
+          .52 * light.brightness +
+          .15 * light.direction * side +
+          .10 * depth)
+      .clamp(.58, 1.25);
+  int channel(double value) => (value * 255 * gain).round().clamp(0, 255);
+  return Color.fromARGB((base.a * 255).round(), channel(base.r),
+      channel(base.g), channel(base.b));
+}
+
 /// Shared 3D renderer for camera, imported photos and full-size image export.
 void drawGlasses3D(Canvas canvas, FacePose pose, GlassesFrame frame) {
-  if (!pose.width.isFinite || pose.width <= 0) return;
+  if (!pose.width.isFinite || pose.width <= 0 || !pose.center.isFinite) return;
   final surfaces = _meshFor(frame);
+  final projection = _Projection(pose);
+  final silhouette = faceSilhouette(pose);
+  Path? outside;
+  if (silhouette != null) {
+    // Only clip the side arms; the front hinge/bridge remains visible.
+    outside = Path()..fillType = PathFillType.evenOdd;
+    outside.addRect(Rect.fromCenter(
+        center: pose.center, width: pose.width * 8, height: pose.width * 8));
+    outside.addPath(silhouette, Offset.zero);
+  }
   final projected = <_ProjectedSurface>[];
   for (final s in surfaces) {
-    // Approximate face occlusion: the far temple sits behind the face.
-    // At frontal angles both rear arms are hidden by the head.
-    if (s.temple != 0 && (pose.yaw.abs() < .14 || s.temple * pose.yaw > 0)) {
+    if (s.temple != 0 && (pose.yaw.abs() < .12 || s.temple * pose.yaw > 0)) {
       continue;
     }
     projected.add(_ProjectedSurface(
-        s, [for (final p in s.points) projectGlassesPoint(p, pose)]));
+        s, [for (final p in s.points) projection.project(p)]));
   }
   projected.sort((a, b) => a.depth.compareTo(b.depth));
-  for (final s in projected) {
+  Path pathFor(_ProjectedSurface s) {
     final path = Path()..fillType = PathFillType.evenOdd;
     path.addPolygon([for (final p in s.points) p.offset], true);
     final hole = s.source.hole;
     if (hole != null) {
       path.addPolygon(
-          [for (final p in hole) projectGlassesPoint(p, pose).offset], true);
+          [for (final p in hole) projection.project(p).offset], true);
     }
-    final paint = Paint()
-      ..isAntiAlias = true
-      ..color = s.source.color;
-    if (s.source.lowerColor != null) {
-      final bounds = path.getBounds();
-      if (bounds.height > 0) {
-        paint.shader = LinearGradient(
-                colors: [s.source.color, s.source.lowerColor!],
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter)
-            .createShader(bounds);
+    return path;
+  }
+
+  // Subtle contact shadows from front rims only, on the detected skin region.
+  if (silhouette != null) {
+    canvas.save();
+    canvas.clipPath(silhouette);
+    final shadow = Paint()
+      ..color =
+          Colors.black.withValues(alpha: .10 + .07 * pose.light.brightness)
+      ..maskFilter = MaskFilter.blur(BlurStyle.normal, pose.width * .005)
+      ..isAntiAlias = true;
+    final shift =
+        Offset(-pose.light.direction * pose.width * .008, pose.width * .013);
+    for (final s in projected) {
+      if (s.source.hole != null && s.source.lowerColor != null) {
+        canvas.drawPath(pathFor(s).shift(shift), shadow);
       }
     }
+    canvas.restore();
+  }
+
+  final paint = Paint()..isAntiAlias = true;
+  for (final s in projected) {
+    final path = pathFor(s);
+    final bounds = path.getBounds();
+    final side = ((bounds.center.dx - pose.center.dx) / (pose.width * .5))
+        .clamp(-1.0, 1.0)
+        .toDouble();
+    final lens = s.source.hole == null && s.source.lowerColor != null;
+    final c =
+        lens ? s.source.color : _lit(s.source.color, pose.light, side, s.depth);
+    paint.color = c;
+    paint.shader = null;
+    if (s.source.lowerColor != null && bounds.height > 0) {
+      final lower = lens
+          ? s.source.lowerColor!
+          : _lit(s.source.lowerColor!, pose.light, side, s.depth);
+      paint.shader = LinearGradient(
+              colors: [c, lower],
+              begin: Alignment(-pose.light.direction * .55, -1),
+              end: Alignment(pose.light.direction * .55, 1))
+          .createShader(bounds);
+    }
+    if (outside != null && s.source.temple != 0) {
+      canvas.save();
+      canvas.clipPath(outside);
+    }
     canvas.drawPath(path, paint);
+    // Transparent, view-dependent reflection over the tint; no opaque fill
+    // for clear lenses. Draw within the lens geometry to avoid spill.
+    if (lens && bounds.width > 0 && bounds.height > 0) {
+      final reflection = (.025 + pose.light.brightness * .075) *
+          (1 - pose.yaw.abs() * .22).clamp(.55, 1.0);
+      paint
+        ..color = Colors.white
+        ..shader = LinearGradient(
+                colors: [
+              Colors.white.withValues(alpha: reflection),
+              Colors.white.withValues(alpha: reflection * .22),
+              Colors.transparent,
+              Colors.transparent
+            ],
+                stops: const [
+              0,
+              .19,
+              .42,
+              1
+            ],
+                begin:
+                    Alignment(-pose.light.direction * .8 - pose.yaw * .25, -1),
+                end: const Alignment(.55, 1))
+            .createShader(bounds);
+      canvas.drawPath(path, paint);
+    }
+    if (outside != null && s.source.temple != 0) canvas.restore();
   }
 }
 

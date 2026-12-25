@@ -31,11 +31,27 @@ Map<String, Object> _normalizePhoto(Map<String, Object> args) {
   }
   File(args['output'] as String)
       .writeAsBytesSync(img.encodeJpg(photo, quality: 96));
-  return {'width': photo.width, 'height': photo.height};
+  // Small luminance grid for the exact same lighting estimator as live AR.
+  final lighting = <double>[
+    for (var y = 0; y < 32; y++)
+      for (var x = 0; x < 32; x++)
+        (() {
+          final p = photo.getPixel(
+              ((x + .5) * photo.width / 32).floor().clamp(0, photo.width - 1),
+              ((y + .5) * photo.height / 32)
+                  .floor()
+                  .clamp(0, photo.height - 1));
+          return (.2126 * p.rNormalized +
+              .7152 * p.gNormalized +
+              .0722 * p.bNormalized);
+        })(),
+  ];
+  return {'width': photo.width, 'height': photo.height, 'lighting': lighting};
 }
 
 class PhotoService {
-  static Future<({File file, Size size})> normalize(String path,
+  static Future<({File file, Size size, List<double> lighting})> normalize(
+      String path,
       {bool mirror = false}) async {
     final dir = await getTemporaryDirectory();
     final output =
@@ -49,7 +65,11 @@ class PhotoService {
       (info['width'] as int).toDouble(),
       (info['height'] as int).toDouble(),
     );
-    return (file: File(output), size: size);
+    return (
+      file: File(output),
+      size: size,
+      lighting: (info['lighting'] as List).cast<double>()
+    );
   }
 
   static Future<TryOnPhoto> prepare(String path, {bool mirror = false}) async {
@@ -59,7 +79,12 @@ class PhotoService {
     final detector = FaceTracking();
     FacePose? detected;
     try {
-      detected = await detector.detect(InputImage.fromFilePath(output), size);
+      detected = await detector.detect(InputImage.fromFilePath(output), size,
+          luminance: (point) {
+        final x = (point.dx * 32 / size.width).floor().clamp(0, 31);
+        final y = (point.dy * 32 / size.height).floor().clamp(0, 31);
+        return normalized.lighting[y * 32 + x];
+      });
     } catch (_) {
       // Allow manual placement even if ML Kit cannot process this photo.
     } finally {
