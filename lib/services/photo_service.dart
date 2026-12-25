@@ -1,0 +1,110 @@
+import 'dart:io';
+import 'dart:ui' as ui;
+import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:google_mlkit_commons/google_mlkit_commons.dart';
+import 'package:image/image.dart' as img;
+import 'package:path_provider/path_provider.dart';
+import '../models/glasses.dart';
+import '../widgets/glasses_3d.dart';
+import 'face_tracking.dart';
+
+class TryOnPhoto {
+  final File file;
+  final Size size;
+  final FacePose pose;
+  final bool faceFound;
+  const TryOnPhoto(this.file, this.size, this.pose, this.faceFound);
+}
+
+// Normalize EXIF orientation before both detection and final compositing.
+Map<String, Object> _normalizePhoto(Map<String, Object> args) {
+  final decoded =
+      img.decodeImage(File(args['path'] as String).readAsBytesSync());
+  if (decoded == null) throw const FormatException('Unsupported photo format.');
+  var photo = img.bakeOrientation(decoded);
+  if (args['mirror'] == true) photo = img.flipHorizontal(photo);
+  if (photo.width > 2400 || photo.height > 2400) {
+    photo = photo.width >= photo.height
+        ? img.copyResize(photo, width: 2400)
+        : img.copyResize(photo, height: 2400);
+  }
+  File(args['output'] as String)
+      .writeAsBytesSync(img.encodeJpg(photo, quality: 96));
+  return {'width': photo.width, 'height': photo.height};
+}
+
+class PhotoService {
+  static Future<TryOnPhoto> prepare(String path, {bool mirror = false}) async {
+    final dir = await getTemporaryDirectory();
+    final output =
+        '${dir.path}/tryon_input_${DateTime.now().microsecondsSinceEpoch}.jpg';
+    final info = await compute(_normalizePhoto, <String, Object>{
+      'path': path,
+      'output': output,
+      'mirror': mirror,
+    });
+    final size = Size(
+      (info['width'] as int).toDouble(),
+      (info['height'] as int).toDouble(),
+    );
+    final detector = FaceTracking();
+    FacePose? detected;
+    try {
+      detected = await detector.detect(InputImage.fromFilePath(output), size);
+    } catch (_) {
+      // Allow manual placement even if ML Kit cannot process this photo.
+    } finally {
+      await detector.close();
+    }
+    return TryOnPhoto(
+      File(output),
+      size,
+      detected ??
+          FacePose(
+            Offset(size.width / 2, size.height * .43),
+            size.width * .65,
+            0,
+          ),
+      detected != null,
+    );
+  }
+
+  /// Render the original photo and glasses into a high-resolution PNG.
+  /// Never capture UI controls, ads or selection borders in the output.
+  static Future<File> render(
+    TryOnPhoto photo,
+    GlassesFrame frame,
+    Adjustment adjustment,
+  ) async {
+    final sourceCodec =
+        await ui.instantiateImageCodec(await photo.file.readAsBytes());
+    ui.Image? source, result;
+    ui.Picture? picture;
+    try {
+      source = (await sourceCodec.getNextFrame()).image;
+      final recorder = ui.PictureRecorder();
+      final canvas = Canvas(recorder);
+      final paint = Paint()..filterQuality = FilterQuality.high;
+      canvas.drawImage(source, Offset.zero, paint);
+      final pose = photo.pose.adjusted(adjustment);
+      drawGlasses3D(canvas, pose, frame);
+      picture = recorder.endRecording();
+      result = await picture.toImage(source.width, source.height);
+      final bytes = await result.toByteData(format: ui.ImageByteFormat.png);
+      if (bytes == null) throw StateError('Unable to export photo');
+      final temp = await getTemporaryDirectory();
+      final output = File(
+          '${temp.path}/TryOnGlass_${DateTime.now().millisecondsSinceEpoch}.png');
+      return await output.writeAsBytes(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        flush: true,
+      );
+    } finally {
+      sourceCodec.dispose();
+      source?.dispose();
+      result?.dispose();
+      picture?.dispose();
+    }
+  }
+}
